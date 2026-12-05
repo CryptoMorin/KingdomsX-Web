@@ -4,6 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { kingdomsConfigFieldUsage } from "./class-file-references.mjs";
 import { readKingdomsJar } from "./kingdomsx-jar.mjs";
+import { escapeRegExp, fail } from "./script-io.mjs";
 
 const scriptDirectory = import.meta.dirname;
 const repositoryRoot = path.resolve(scriptDirectory, "../..");
@@ -113,11 +114,6 @@ function readRankPermissions() {
   }
 
   return permissions;
-}
-
-function fail(message) {
-  process.stderr.write(`${message}\n`);
-  process.exit(1);
 }
 
 function parseEnumPaths(bytecode, enumClassName) {
@@ -255,8 +251,4 @@ function segmentMatches(runtime, actual) {
 
 function kebabCase(value) {
   return value.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLocaleLowerCase("en-US");
-}
-
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

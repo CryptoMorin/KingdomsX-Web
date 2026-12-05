@@ -10,6 +10,7 @@ import {
 } from "../../src/assets/scripts/config-editor/editor-capabilities.js";
 import { applyEditorSemantics } from "../../src/assets/scripts/config-editor/editor-schema.js";
 import { safeFileName } from "./profile-snapshot.mjs";
+import { fail, stableJson } from "./script-io.mjs";
 
 const SHARED_SCHEMA_IDS = new Set([
   "guis/schema",
@@ -623,10 +624,6 @@ function countObjectFields(type, seen = new WeakSet()) {
   return 0;
 }
 
-function stableJson(value) {
-  return `${JSON.stringify(value, null, 2)}\n`;
-}
-
 async function checkGeneratedFiles(expectedFiles) {
   let actualNames;
 
@@ -655,9 +652,4 @@ async function checkGeneratedFiles(expectedFiles) {
   if (actualNames.size) {
     fail(`Unexpected full schema files: ${[...actualNames].sort().join(", ")}.`);
   }
-}
-
-function fail(message) {
-  process.stderr.write(`${message}\n`);
-  process.exit(1);
 }

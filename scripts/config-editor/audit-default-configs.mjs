@@ -9,6 +9,7 @@ import { semanticWarnings } from "../../src/assets/scripts/config-editor/semanti
 import { createSourceDocument, documentBytes, pathKey } from "../../src/assets/scripts/config-editor/yaml-source.js";
 import { workspaceRelationships } from "../../src/assets/scripts/config-editor/workspace-dependencies.js";
 import { findKingdomsConfigFiles } from "./kingdoms-config-files.mjs";
+import { fail } from "./script-io.mjs";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "../..");
 const configsDirectoryInput = process.argv[2];
@@ -197,9 +198,4 @@ function isDescendant(candidate, parent) {
 
 function sameOrDescendant(candidate, parent) {
   return candidate.length >= parent.length && parent.every((segment, index) => candidate[index] === segment);
-}
-
-function fail(message) {
-  process.stderr.write(`${message}\n`);
-  process.exit(1);
 }

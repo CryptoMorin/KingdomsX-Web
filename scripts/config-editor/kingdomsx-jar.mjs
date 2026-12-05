@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { strFromU8, unzipSync } from "fflate";
+import { escapeRegExp } from "./script-io.mjs";
 
 export async function readKingdomsJar(jarPath, include) {
   if (!jarPath) {
@@ -40,8 +41,4 @@ function pluginValue(source, key) {
   const match = new RegExp(`^${escapeRegExp(key)}:\\s*(.+?)\\s*$`, "m").exec(source);
 
   return match?.[1].replace(/^(['"])(.*)\1$/, "$2") ?? null;
-}
-
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

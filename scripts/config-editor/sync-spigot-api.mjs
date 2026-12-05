@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { unzipSync } from "fflate";
+import { fail, stableJson } from "./script-io.mjs";
 
 const JAVADOC_ROOT = "https://hub.spigotmc.org/javadocs/bukkit";
 const SPIGOT_SNAPSHOT_REPOSITORY = "https://hub.spigotmc.org/nexus/repository/snapshots/org/spigotmc/spigot-api";
@@ -270,10 +271,6 @@ function decodeHtml(value) {
   return value.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"');
 }
 
-function stableJson(value) {
-  return `${JSON.stringify(value, null, 2)}\n`;
-}
-
 async function checkGeneratedFiles(expectedFiles) {
   const actualNames = new Set(await readdir(outputDirectory));
 
@@ -296,9 +293,4 @@ async function checkGeneratedFiles(expectedFiles) {
   if (actualNames.size) {
     fail(`Unexpected generated Spigot API files: ${[...actualNames].sort().join(", ")}.`);
   }
-}
-
-function fail(message) {
-  process.stderr.write(`${message}\n`);
-  process.exit(1);
 }

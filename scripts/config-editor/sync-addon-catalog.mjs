@@ -12,6 +12,7 @@ import {
   safeFileName
 } from "./profile-snapshot.mjs";
 import { normalizeSchemaSource } from "./schema-snapshot.mjs";
+import { escapeRegExp, fail, stableJson } from "./script-io.mjs";
 
 const GITHUB_SOURCE = {
   repository: "CryptoMorin/KingdomsX",
@@ -343,14 +344,6 @@ function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function stableJson(value) {
-  return `${JSON.stringify(value, null, 2)}\n`;
-}
-
 async function checkGeneratedFiles(expectedFiles) {
   let actualFiles;
 
@@ -379,9 +372,4 @@ async function checkGeneratedFiles(expectedFiles) {
   if (actualFiles.size) {
     fail(`Unexpected generated addon catalog files: ${[...actualFiles].sort().join(", ")}.`);
   }
-}
-
-function fail(message) {
-  process.stderr.write(`${message}\n`);
-  process.exit(1);
 }

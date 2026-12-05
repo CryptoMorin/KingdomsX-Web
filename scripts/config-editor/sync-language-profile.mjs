@@ -4,6 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { indexYamlSource } from "../../src/assets/scripts/config-editor/yaml-source.js";
 import { profileFileName, profileOption } from "./profile-snapshot.mjs";
+import { stableJson } from "./script-io.mjs";
 
 const GITHUB_SOURCE = {
   repository: "CryptoMorin/KingdomsX",
@@ -205,8 +206,4 @@ async function fetchGitHubJson(url, failureMessage) {
   }
 
   return response.json();
-}
-
-function stableJson(value) {
-  return `${JSON.stringify(value, null, 2)}\n`;
 }

@@ -14,6 +14,7 @@ import {
   normalizeSchemaSource,
   schemaIdForResource
 } from "./schema-snapshot.mjs";
+import { fail, stableJson } from "./script-io.mjs";
 
 const SCHEMA_ROOT = "schemas/";
 const scriptDirectory = import.meta.dirname;
@@ -134,10 +135,6 @@ function isDefaultResource(fileName) {
     && /\.ya?ml$/i.test(fileName);
 }
 
-function stableJson(value) {
-  return `${JSON.stringify(value, null, 2)}\n`;
-}
-
 async function checkGeneratedFiles(expectedFiles) {
   const entries = await readdir(outputDirectory, { withFileTypes: true });
   const actualNames = new Set(entries.filter((entry) => entry.isFile()).map((entry) => entry.name));
@@ -161,9 +158,4 @@ async function checkGeneratedFiles(expectedFiles) {
   if (actualNames.size) {
     fail(`Unexpected generated schema files: ${[...actualNames].sort().join(", ")}.`);
   }
-}
-
-function fail(message) {
-  process.stderr.write(`${message}\n`);
-  process.exit(1);
 }
