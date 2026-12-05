@@ -1,3 +1,5 @@
+import { readBoundedRequestText } from "../shared/request-body";
+
 export function json(data: unknown, status = 200): Response {
   return Response.json(data, {
     status,
@@ -42,36 +44,9 @@ export async function readJson<T>(request: Request, maxBytes = 8 * 1024): Promis
     throw new RequestProblem(413, "request_too_large", "The request body is too large.");
   }
 
-  let text = "";
-
-  if (request.body) {
-    const reader = request.body.getReader();
-    const decoder = new TextDecoder();
-    let totalBytes = 0;
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-
-        if (done) {
-          break;
-        }
-
-        totalBytes += value.byteLength;
-
-        if (totalBytes > maxBytes) {
-          await reader.cancel("Request body is too large.");
-          throw new RequestProblem(413, "request_too_large", "The request body is too large.");
-        }
-
-        text += decoder.decode(value, { stream: true });
-      }
-
-      text += decoder.decode();
-    } finally {
-      reader.releaseLock();
-    }
-  }
+  const text = await readBoundedRequestText(request, maxBytes, () => {
+    throw new RequestProblem(413, "request_too_large", "The request body is too large.");
+  });
 
   try {
     return JSON.parse(text) as T;

@@ -1,4 +1,7 @@
 import { JSON_HEADERS, MAX_JSON_BODY_BYTES, PUBLIC_JSON_HEADERS } from "../config";
+import { isRecord, readBoundedRequestText } from "../../shared/request-body";
+
+export { isRecord };
 
 export class ApiError extends Error {
   constructor(
@@ -35,7 +38,9 @@ export async function readJsonObject(
     throw new ApiError(415, "Content-Type must be application/json.");
   }
 
-  const text = await readBoundedRequestText(request, maxBytes);
+  const text = await readBoundedRequestText(request, maxBytes, () => {
+    throw new ApiError(413, "Request body is too large.");
+  });
 
   if (!text && optional) {
     return {};
@@ -60,53 +65,6 @@ export async function readJsonObject(
   return data;
 }
 
-async function readBoundedRequestText(request: Request, maxBytes: number): Promise<string> {
-  if (!request.body) {
-    return "";
-  }
-
-  // Cap the stream ourselves because Content-Length is untrusted
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-
-      if (done) {
-        break;
-      }
-
-      totalBytes += value.byteLength;
-
-      if (totalBytes > maxBytes) {
-        await reader.cancel("Request body is too large.");
-
-        throw new ApiError(413, "Request body is too large.");
-      }
-
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  const bytes = new Uint8Array(totalBytes);
-  let offset = 0;
-
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-
-  return new TextDecoder().decode(bytes);
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function clampInt(value: number, min: number, max: number, fallback: number): number {
   if (!Number.isInteger(value)) {
     return fallback;
@@ -126,18 +84,13 @@ export function publicJson(data: unknown, status = 200): Response {
 export function stringField(
   source: Record<string, unknown>,
   key: string,
-  maxLength: number,
-  required = true
+  maxLength: number
 ): string {
   const rawValue = typeof source[key] === "string" ? source[key] : "";
 
-  if (rawValue.length > maxLength)
+  if (rawValue.length > maxLength) {
     throw new ApiError(400, `${key} is too long.`);
+  }
 
-  const value = rawValue.trim();
-
-  if (!value && required)
-    return "";
-
-  return value;
+  return rawValue.trim();
 }

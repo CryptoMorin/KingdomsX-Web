@@ -623,7 +623,7 @@ async function parseSubmissionInput(
   const port = parsePortField(body.port);
   const description = stringField(body, "description", SUBMISSION_DESCRIPTION_MAX_LENGTH);
   const verificationChallengeId = stringField(body, "verificationChallengeId", 64);
-  const websiteValue = stringField(body, "websiteUrl", 255, false);
+  const websiteValue = stringField(body, "websiteUrl", 255);
   const websiteUrl = normalizeWebsiteInput(websiteValue);
   const socialLinks = parseSocialLinks(body.socialLinks);
   const metadata = parseListingMetadata(body, verificationPolicy.currentMetadata);

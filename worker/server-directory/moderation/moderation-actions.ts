@@ -89,8 +89,8 @@ export async function handleAdmin(
 
   const [, id, action] = match;
   const body = await readJsonObject(request, true);
-  const notes = stringField(body, "notes", 1000, false);
-  const reasonCode = stringField(body, "reasonCode", 64, false);
+  const notes = stringField(body, "notes", 1000);
+  const reasonCode = stringField(body, "reasonCode", 64);
 
   if ((action === "reject" || action === "suspend") && notes.length < 3) {
     return json(

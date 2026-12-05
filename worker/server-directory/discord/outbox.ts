@@ -451,7 +451,7 @@ export async function getDiscordReviewDeletionSnapshot(
     .first<DiscordReviewDeletionSnapshot>();
 }
 
-// Review notification state
+// Match lease_token alongside job fields so a slow worker whose lease expired cannot clear a newer claim
 export async function discordReviewNotificationJobStillCurrent(
   env: DirectoryEnv,
   job: DiscordReviewNotificationJob,
@@ -561,7 +561,6 @@ export async function releaseDiscordReviewNotificationLease(
   );
 }
 
-// Public listing embed state
 export async function discordEmbedJobStillCurrent(
   env: DirectoryEnv,
   job: DiscordEmbedJob,
@@ -644,7 +643,6 @@ export async function storeDiscordEmbed(
   );
 }
 
-// Review deletion state
 export async function updateReviewDeletionMessage(
   env: DirectoryEnv,
   job: DiscordReviewDeletionJob,
@@ -692,7 +690,6 @@ export async function deleteReviewDeletionJob(
   );
 }
 
-// Review notification lookups
 export function getReviewSubmission(
   env: DirectoryEnv,
   job: DiscordReviewNotificationJob
@@ -742,7 +739,6 @@ export async function clearReviewNotificationSuperseded(
   );
 }
 
-// Public listing embed lookups
 export function getDiscordServer(
   env: DirectoryEnv,
   serverId: string
@@ -817,7 +813,6 @@ export async function deleteDiscordEmbedRecord(env: DirectoryEnv, serverId: stri
   );
 }
 
-// Admin initiated sync
 export function getAdminSyncServer(env: DirectoryEnv, serverId: string) {
   return env.DB.prepare("SELECT status, updated_at FROM servers WHERE id = ?")
     .bind(serverId)

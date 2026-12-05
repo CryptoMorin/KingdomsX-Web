@@ -1,3 +1,5 @@
+import { isRecord } from "../core/http";
+
 const STATUS_PROVIDER_TIMEOUT_MS = 8_000;
 const STATUS_ICON_MAX_BYTES = 64 * 1024;
 
@@ -186,10 +188,6 @@ function statusAddressParts(address: string): { host: string; port: number } {
   const port = Number(portValue ?? 25565);
 
   return { host, port: Number.isInteger(port) && port >= 1 && port <= 65535 ? port : 25565 };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function numberOrNull(value: unknown): number | null {

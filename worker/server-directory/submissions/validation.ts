@@ -20,7 +20,7 @@ export function parsePublicDetailsInput(
 ): { name: string; description: string; regions: string[]; languages: string[]; websiteUrl: string | null; socialLinks: SocialLink[] } {
   const name = Object.hasOwn(body, "name") ? stringField(body, "name", 80) : current.name;
   const description = stringField(body, "description", SUBMISSION_DESCRIPTION_MAX_LENGTH);
-  const websiteValue = stringField(body, "websiteUrl", 255, false);
+  const websiteValue = stringField(body, "websiteUrl", 255);
   const websiteUrl = normalizeWebsiteInput(websiteValue);
   const socialLinks = parseSocialLinks(body.socialLinks);
   const metadata = parseListingMetadata(body, {
