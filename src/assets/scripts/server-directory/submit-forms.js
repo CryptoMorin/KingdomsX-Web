@@ -87,7 +87,7 @@ export const createSubmitFormKit = ({
     shell.setAttribute("aria-hidden", "true");
 
     const account = document.createElement("section");
-    account.className = "server-submit-account surface-lift d-flex align-items-center gap-3 rounded-3";
+    account.className = "server-submit-account surface-lift d-flex align-items-center gap-3 p-3 rounded-3";
 
     const accountText = document.createElement("span");
     accountText.className = "server-skeleton-stack d-grid gap-2 flex-grow-1 min-w-0";
@@ -118,7 +118,7 @@ export const createSubmitFormKit = ({
 
   const createAccountBar = (user) => {
     const bar = document.createElement("div");
-    bar.className = "server-submit-account surface-lift d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 rounded-3";
+    bar.className = "server-submit-account surface-lift d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 p-3 rounded-3";
 
     const identity = document.createElement("div");
     identity.className = "d-flex align-items-center gap-3 min-w-0";
@@ -196,7 +196,7 @@ export const createSubmitFormKit = ({
 
     messages.submit.loggedOutSteps.forEach((step) => {
       const column = document.createElement("article");
-      column.className = "server-submit-process-column";
+      column.className = "server-submit-process-column min-w-0";
 
       const card = document.createElement("div");
       card.className = "feature surface-panel surface-lift server-submit-process-step text-center h-100 rounded-3";

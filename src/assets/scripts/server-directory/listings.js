@@ -11,7 +11,6 @@ import { DIRECTORY_UNAVAILABLE, emptyDirectoryState, FALLBACK_SERVER_ICON, playe
 import { normalizeServerRegionFilter } from "../../../server-listing-metadata";
 
 const PAGE_SIZE_DEFAULT = 8;
-const STATUS_FILTERS = new Set(["all", "online", "offline"]);
 const SORT_OPTIONS = new Set(["newest", "players", "name"]);
 const DEFAULT_SORT = "newest";
 
@@ -87,8 +86,6 @@ const cleanPageNumber = (value) => {
 
   return Number.isInteger(page) && page > 0 ? page : 1;
 };
-
-const cleanStatus = (value) => (STATUS_FILTERS.has(value) ? value : "online");
 
 const cleanSort = (value) => (SORT_OPTIONS.has(value) ? value : DEFAULT_SORT);
 

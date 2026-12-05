@@ -36,14 +36,14 @@ const ADMIN_STATUS_LABELS = {
 };
 const ADMIN_MESSAGES = {
   localUnlock: {
-    title: "Local admin token required.",
+    title: "Local admin token required",
     message: "Enter LOCAL_ADMIN_TOKEN from your .dev.vars file to unlock the local moderation UI.",
     required: "Local admin token is required.",
   },
   states: {
     noSubmissions: (status) => `No ${status.replace("_", " ")} submissions.`,
     noSubmissionsMessage: "Choose another status or refresh after new submissions arrive.",
-    unavailableTitle: "Admin data is unavailable.",
+    unavailableTitle: "Admin data is unavailable",
     unavailableMessage: "Please try again.",
   },
   status: {
@@ -190,7 +190,7 @@ const createAdminCard = (server) => {
   );
 
   const footer = document.createElement("div");
-  footer.className = "server-card-bottom d-flex flex-wrap align-items-center justify-content-between gap-2 mt-auto min-w-0";
+  footer.className = "server-card-bottom d-flex flex-wrap align-items-stretch align-items-md-center justify-content-start justify-content-md-between gap-2 mt-auto min-w-0";
 
   const links = document.createElement("div");
   links.className = "server-links d-flex flex-wrap gap-2";

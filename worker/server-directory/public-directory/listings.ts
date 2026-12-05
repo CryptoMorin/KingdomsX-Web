@@ -22,6 +22,10 @@ import { logWarn } from "../core/runtime";
 import { safeParseSocialLinks } from "../core/social-links";
 import { isStatusStale, refreshLocalApprovedStatuses } from "../status/refresh";
 import { validatedStatusIcon } from "../status/providers";
+import type {
+  PublicServer,
+  PublicServerCollection
+} from "../../../src/assets/scripts/server-directory/listing-presentation";
 import {
   getPublicPermalinkPage,
   getPublicServerRow,
@@ -30,18 +34,7 @@ import {
   recentPublicServerRows
 } from "./listing-queries";
 
-export type PublicServer = ReturnType<typeof toPublicServer>;
-
-export interface PublicServerCollection {
-  items: PublicServer[];
-  page: number;
-  limit: number;
-  sort: PublicSort;
-  region: string;
-  total: number;
-  totalPages: number;
-  counts: Record<PublicStatusFilter, number>;
-}
+export type { PublicServer, PublicServerCollection };
 
 export async function routePublicCollections(
   context: DirectoryRequestContext

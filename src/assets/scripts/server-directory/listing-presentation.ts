@@ -1,5 +1,41 @@
 import { normalizeServerRegionFilter, serverRegionsLabel } from "../../../server-listing-metadata";
 
+export interface PublicServer {
+  publicId: number;
+  slug: string;
+  name: string;
+  description: string;
+  regions: string[];
+  languages: string[];
+  address: string;
+  websiteUrl: string | null;
+  socialLinks: Array<{ key?: string; label: string; url: string; host: string }>;
+  approvedAt: string | null;
+  owner: { username: string; displayName: string } | null;
+  status: {
+    online: boolean;
+    playersOnline: number | null;
+    playersMax: number | null;
+    version: string | null;
+    icon: string | null;
+    provider: string | null;
+    checkedAt: string | null;
+    refreshAttemptedAt: string | null;
+    stale: boolean;
+  };
+}
+
+export interface PublicServerCollection {
+  items: PublicServer[];
+  page: number;
+  limit: number;
+  sort: "newest" | "players" | "name";
+  region: string;
+  total: number;
+  totalPages: number;
+  counts: Record<"all" | "online" | "offline", number>;
+}
+
 interface StatusPresentation {
   online?: boolean;
   playersOnline?: number | null;

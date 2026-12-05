@@ -123,14 +123,14 @@ const createTextBlock = (text, className = "mb-0") => {
 
 const createOverview = (server) => {
   const overview = document.createElement("div");
-  overview.className = "server-admin-overview d-flex align-items-center gap-3";
+  overview.className = "server-admin-overview d-flex align-items-center gap-3 min-w-0";
   overview.append(createServerIcon(server));
 
   const content = document.createElement("div");
   content.className = "server-card-main d-flex flex-column justify-content-center gap-2 flex-grow-1 min-w-0";
 
   const titleRow = document.createElement("div");
-  titleRow.className = "server-title-row d-flex align-items-center gap-2";
+  titleRow.className = "server-title-row d-flex flex-wrap flex-sm-nowrap align-items-center gap-2 min-w-0";
 
   const name = document.createElement("h3");
   name.className = "server-card-title mb-0 text-truncate";

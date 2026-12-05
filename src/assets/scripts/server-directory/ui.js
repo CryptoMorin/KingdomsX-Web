@@ -1,4 +1,5 @@
 import { formatDate } from "../site-date.js";
+import { copyText } from "../clipboard.js";
 import { Tooltip } from "bootstrap";
 import { checkedAgoLabel, FALLBACK_SERVER_ICON, paginationControls, serverMetadataSummaries, SOCIAL_ICON_CLASSES, SOCIAL_PLATFORMS } from "./listing-presentation.ts";
 export { checkedAgoLabel, formatNumber, playerCountLabel, SERVER_DESCRIPTION_LIMIT, SOCIAL_PLATFORMS, versionLabel } from "./listing-presentation.ts";
@@ -235,13 +236,13 @@ export const createServerCardShell = ({
   });
 
   const top = document.createElement("div");
-  top.className = "server-card-top d-flex align-items-center gap-3";
+  top.className = "server-card-top d-flex align-items-center gap-3 min-w-0";
 
   const titleWrap = document.createElement("div");
   titleWrap.className = "server-card-main d-flex flex-column justify-content-center flex-grow-1 gap-2 min-w-0";
 
   const titleRow = document.createElement("div");
-  titleRow.className = "server-title-row d-flex align-items-start justify-content-between gap-2";
+  titleRow.className = "server-title-row d-flex flex-wrap flex-sm-nowrap align-items-start justify-content-between gap-2 min-w-0";
 
   const identity = document.createElement("div");
   identity.className = "server-card-identity d-flex flex-column gap-2 flex-grow-1 min-w-0";
@@ -287,10 +288,10 @@ export const createServerCardSkeleton = () => {
   column.className = "col d-flex";
 
   const card = document.createElement("article");
-  card.className = "server-card surface-panel server-card-skeleton d-flex flex-column gap-3 w-100 h-100 p-3 overflow-hidden rounded-3";
+  card.className = "server-card surface-panel server-card-skeleton pe-none d-flex flex-column gap-3 w-100 h-100 p-3 overflow-hidden rounded-3";
 
   const top = document.createElement("div");
-  top.className = "server-card-top d-flex align-items-center gap-3";
+  top.className = "server-card-top d-flex align-items-center gap-3 min-w-0";
 
   const main = document.createElement("span");
   main.className = "server-skeleton-stack d-grid gap-2 flex-grow-1 min-w-0";
@@ -480,45 +481,6 @@ export const readSocialValues = (item) =>
 
 export const readSocialFormValues = (formData, transform = (value) => String(value ?? "")) =>
   Object.fromEntries(SOCIAL_PLATFORMS.map(({ key }) => [key, transform(formData.get(key))]));
-
-const copyText = async (value) => {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(value);
-
-      return true;
-    } catch {
-      // Fall through to the selection-based copy path
-    }
-  }
-
-  const input = document.createElement("textarea");
-  input.value = value;
-  input.setAttribute("readonly", "");
-  input.style.position = "fixed";
-  input.style.left = "-9999px";
-  input.style.opacity = "0";
-  document.body.append(input);
-  input.focus();
-  input.select();
-  input.setSelectionRange(0, input.value.length);
-
-  try {
-    if (document.execCommand("copy")) {
-      return true;
-    }
-  } finally {
-    input.remove();
-  }
-
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(value);
-
-    return true;
-  }
-
-  return false;
-};
 
 const setCopyState = (button, label, copied) => {
   button.classList.toggle("is-copied", copied);
