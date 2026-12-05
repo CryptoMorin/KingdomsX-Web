@@ -3,10 +3,42 @@ import {
   normalizeMaterialId,
   playerHeadTextureUrl
 } from "./minecraft-assets.js";
-import { drawMinecraftModelIcon } from "./minecraft-model-icon.js";
+import {
+  MINECRAFT_MODEL_ICON_SIZE,
+  renderedMinecraftModelIconUrl
+} from "./minecraft-model-icon.js";
 import { canRenderMinecraftModels } from "./minecraft-renderer.js";
 
 let renderSequence = 0;
+const pendingVisibleRenders = new WeakMap();
+let visibilityObserver = null;
+
+function ensureVisibilityObserver() {
+  if (visibilityObserver || typeof IntersectionObserver !== "function") {
+    return visibilityObserver;
+  }
+
+  visibilityObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) {
+        continue;
+      }
+
+      const task = pendingVisibleRenders.get(entry.target);
+
+      if (!task) {
+        visibilityObserver.unobserve(entry.target);
+        continue;
+      }
+
+      pendingVisibleRenders.delete(entry.target);
+      visibilityObserver.unobserve(entry.target);
+      task();
+    }
+  }, { rootMargin: "400px 0px" });
+
+  return visibilityObserver;
+}
 
 export function materialIconElement(material, {
   className = "",
@@ -27,6 +59,8 @@ export function updateMaterialIcon(root, material, {
   const id = normalizeMaterialId(material);
   const renderId = String(++renderSequence);
   root.dataset.materialRender = renderId;
+  pendingVisibleRenders.delete(root);
+  visibilityObserver?.unobserve(root);
   root.replaceChildren();
   root.classList.remove("is-loading", "is-missing", "is-model");
 
@@ -43,36 +77,59 @@ export function updateMaterialIcon(root, material, {
   root.classList.add("is-loading");
   root.append(loadingIcon());
 
-  renderModel(root, id, renderId, {
-    skinUrl: id === "player_head" ? playerHeadTextureUrl(skull) : "",
-    components
-  }).catch(() => {
+  const start = () => {
     if (root.dataset.materialRender !== renderId) {
       return;
     }
 
-    renderImageCandidates(root, materialTextureCandidates(material), renderId);
-  });
+    renderModel(root, id, renderId, {
+      skinUrl: id === "player_head" ? playerHeadTextureUrl(skull) : "",
+      components
+    }).catch(() => {
+      if (root.dataset.materialRender !== renderId) {
+        return;
+      }
+
+      renderImageCandidates(root, materialTextureCandidates(material), renderId);
+    });
+  };
+
+  const observer = ensureVisibilityObserver();
+
+  if (observer) {
+    pendingVisibleRenders.set(root, start);
+    observer.observe(root);
+  } else {
+    start();
+  }
 }
 
 export function clearMaterialIcon(root) {
   root.dataset.materialRender = String(++renderSequence);
+  pendingVisibleRenders.delete(root);
+  visibilityObserver?.unobserve(root);
   root.replaceChildren();
   root.classList.remove("is-loading", "is-missing", "is-model");
 }
 
 async function renderModel(root, material, renderId, options) {
-  const canvas = document.createElement("canvas");
-  canvas.className = "editor-material-icon-model d-block w-100 h-100 object-fit-contain";
-  await drawMinecraftModelIcon(canvas, material, options);
+  const url = await renderedMinecraftModelIconUrl(material, options);
 
   if (root.dataset.materialRender !== renderId) {
     return;
   }
 
+  const image = document.createElement("img");
+  image.className = "editor-material-icon-model d-block w-100 h-100 object-fit-contain";
+  image.width = MINECRAFT_MODEL_ICON_SIZE;
+  image.height = MINECRAFT_MODEL_ICON_SIZE;
+  image.alt = "";
+  image.decoding = "async";
+  image.src = url;
+
   root.classList.remove("is-loading");
   root.classList.add("is-model");
-  root.replaceChildren(canvas);
+  root.replaceChildren(image);
 }
 
 function renderImageCandidates(root, candidates, renderId) {

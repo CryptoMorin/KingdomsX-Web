@@ -547,6 +547,7 @@ html[data-editor-session-pending] [data-editor-session-loading] {
   /* Let content scroll behind the topbar while the sidebar stays below it */
   margin-top: calc(-1 * var(--editor-header-offset, 0px));
   background: transparent;
+  will-change: scroll-position;
 }
 
 .editor-visual-workspace,
@@ -1269,22 +1270,27 @@ body.editor-navigation-open .editor-gui-preview-launcher,
   background: rgba(10, 21, 32, 0.625);
 }
 
-.editor-group-sticky-sentinel {
+.editor-desktop-group-sticky {
+  position: sticky;
+  top: calc(var(--editor-header-offset, 0px) + var(--editor-tools-offset, 0px));
+  z-index: 15;
   height: 0;
-  margin: 0;
   pointer-events: none;
+  contain: size layout style;
+  will-change: transform;
 }
 
 .editor-group-sticky {
-  position: sticky;
-  top: calc(
-    var(--editor-header-offset, 0px)
-    + var(--editor-tools-offset, 0px)
-    + (var(--editor-group-depth, 1) - 1) * var(--editor-stuck-header-height, 40px)
-  );
+  position: absolute;
+  top: calc((var(--editor-group-depth, 1) - 1) * var(--editor-stuck-header-height, 40px));
   z-index: calc(15 - var(--editor-group-depth, 1));
-  height: 0;
-  pointer-events: none;
+  height: var(--editor-stuck-header-height, 40px);
+  pointer-events: auto;
+  contain: size layout style;
+}
+
+.editor-group-sticky:not(.is-stuck) {
+  display: none;
 }
 
 .editor-group-sticky-header {
@@ -1293,16 +1299,20 @@ body.editor-navigation-open .editor-gui-preview-launcher,
 }
 
 .editor-sticky-group-header {
+  border-inline: 0.0625rem solid var(--editor-panel-border);
   border-bottom: 0.0625rem solid var(--editor-panel-border);
   background: #111f2c;
   box-shadow: 0 0.35rem 0.85rem rgba(0, 0, 0, 0.275);
+}
+
+.editor-mobile-group-sticky .editor-sticky-group-header {
+  border-inline: 0;
   opacity: 0;
   visibility: hidden;
   transform: translateY(-0.2rem);
   transition: opacity 120ms ease, transform 120ms ease, visibility 120ms ease;
 }
 
-.editor-group-sticky.is-stuck .editor-sticky-group-header,
 .editor-mobile-group-sticky.is-stuck .editor-sticky-group-header {
   opacity: 1;
   visibility: visible;
@@ -1327,7 +1337,6 @@ body.editor-navigation-open .editor-gui-preview-launcher,
   border-bottom: 0.0625rem solid var(--editor-panel-border);
   border-radius: calc(var(--editor-button-radius) - 0.0625rem) calc(var(--editor-button-radius) - 0.0625rem) 0 0;
   background: #111f2c;
-  backdrop-filter: blur(0.55rem);
 }
 
 .editor-group-meta {
@@ -3556,6 +3565,7 @@ html[data-editor-input-font="minecraft"][data-editor-text-size="large"] :is(.con
 }
 
 @media (max-width: 767.98px) {
+  .editor-desktop-group-sticky,
   .editor-group-sticky {
     display: none;
   }

@@ -202,6 +202,7 @@ const elements = {
   search: document.querySelector("[data-setting-search]"),
   clearSearch: document.querySelector("[data-clear-search]"),
   tools: document.querySelector("[data-editor-tools]"),
+  desktopGroupSticky: document.querySelector("[data-editor-desktop-group-sticky]"),
   mobileGroupSticky: document.querySelector("[data-editor-mobile-group-sticky]"),
   mobileGroupDetails: document.querySelector("[data-editor-mobile-group-details]"),
   mobileGroupContext: document.querySelector("[data-editor-mobile-group-context]"),
@@ -424,6 +425,7 @@ const stickyGroupHeaders = createStickyGroupHeaders({
   tools: elements.tools,
   content: elements.visualWorkspace,
   form: elements.form,
+  desktop: elements.desktopGroupSticky,
   mobile: {
     root: elements.mobileGroupSticky,
     details: elements.mobileGroupDetails,
@@ -3514,9 +3516,6 @@ function renderGroup(group, depth) {
   const collapsed = !state.query && state.collapsedGroups.has(groupKey);
   wrapper.classList.toggle("is-collapsed", collapsed);
 
-  const sentinel = element("div", "editor-group-sticky-sentinel");
-  sentinel.setAttribute("aria-hidden", "true");
-
   const header = element("div", "editor-group-header px-3");
   const headerRow = element("div", "editor-group-header-row d-flex align-items-center gap-2");
   const heading = element("div", "editor-group-heading min-w-0 flex-grow-1");
@@ -3536,36 +3535,7 @@ function renderGroup(group, depth) {
   appendSemanticBadges(titleRow, group);
   heading.append(titleRow);
   headerRow.append(heading);
-
-  const sticky = element("div", "editor-group-sticky");
-  const stickyHeader = element("div", "editor-group-sticky-header editor-sticky-group-header px-3 d-flex align-items-center gap-2");
-  const stickyHeading = element("div", "editor-group-heading min-w-0 flex-grow-1");
-  const stickyTitleRow = element("div", "d-flex align-items-center gap-2 min-w-0");
-  stickyTitleRow.append(element("span", "editor-group-title editor-item-title overflow-hidden fw-bold text-nowrap", title.textContent));
-  const key = titleRow.querySelector(".editor-group-key");
-
-  if (key) {
-    stickyTitleRow.append(key.cloneNode(true));
-  }
-
-  const badges = titleRow.querySelector(".editor-semantic-badges");
-
-  if (badges) {
-    stickyTitleRow.append(badges.cloneNode(true));
-  }
-
-  stickyHeading.append(stickyTitleRow);
-  const stickyActions = element("div", "editor-group-actions d-flex align-items-center flex-shrink-0");
-  const pin = headerIconButton(
-    `Jump to top of ${groupLabel}`,
-    "fa-solid fa-arrow-up",
-    () => stickyGroupHeaders.scrollToGroup(wrapper)
-  );
-  pin.classList.add("editor-group-pin", "flex-shrink-0");
-  pin.tabIndex = -1;
-  stickyActions.append(pin);
-  stickyHeader.append(stickyHeading, stickyActions);
-  sticky.append(stickyHeader);
+  wrapper.dataset.groupLabel = groupLabel;
 
   const actions = element("div", "editor-group-actions d-flex align-items-center gap-1 flex-shrink-0");
 
@@ -3654,7 +3624,7 @@ function renderGroup(group, depth) {
   }
 
   renderOwnerContent(group, content, depth + 1);
-  wrapper.append(sentinel, sticky, header, meta, content);
+  wrapper.append(header, meta, content);
   return reusableSettingsNotice(group, wrapper) ?? wrapper;
 }
 

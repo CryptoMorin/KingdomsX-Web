@@ -11,10 +11,14 @@ export function createStickyGroupHeaders({
   tools,
   content,
   form,
+  desktop,
   mobile,
   prefersReducedMotion
 }) {
   let entries = [];
+  let activeDesktopEntries = [];
+  const desktopSlots = [];
+  let desktopVisible = false;
   let activeMobileEntry = null;
   let usesSelfScroll = true;
   let headerHeight = 0;
@@ -63,26 +67,29 @@ export function createStickyGroupHeaders({
   function refresh() {
     entries = [...form.querySelectorAll(".editor-group")]
       .map((group) => {
-        const sentinel = group.querySelector(":scope > .editor-group-sticky-sentinel");
-        const sticky = group.querySelector(":scope > .editor-group-sticky");
+        const groupHeader = group.querySelector(":scope > .editor-group-header");
 
-        if (!sentinel || !sticky) {
+        if (!groupHeader) {
           return null;
         }
 
+        const titleNode = groupHeader.querySelector(".editor-group-title");
+        const keyNode = groupHeader.querySelector(".editor-group-key");
+        const badgesNode = groupHeader.querySelector(".editor-semantic-badges");
+
         return {
           group,
-          sentinel,
-          sticky,
-          pin: sticky.querySelector(".editor-group-pin"),
-          header: group.querySelector(":scope > .editor-group-header"),
-          title: group.querySelector(":scope > .editor-group-header .editor-group-title")?.textContent ?? "",
-          key: group.querySelector(":scope > .editor-group-header .editor-group-key")?.textContent ?? "",
+          header: groupHeader,
+          title: titleNode?.textContent ?? "",
+          key: keyNode?.textContent ?? "",
+          label: group.dataset.groupLabel || titleNode?.textContent || "",
+          badgesNode,
           depth: Number(group.style.getPropertyValue("--editor-group-depth") || 1),
           ancestors: [],
           start: 0,
           end: 0,
-          stuck: sticky.classList.contains("is-stuck")
+          left: 0,
+          width: 0
         };
       })
       .filter(Boolean);
@@ -103,6 +110,7 @@ export function createStickyGroupHeaders({
       }
     }
 
+    clearDesktopHeader();
     clearMobileHeader();
     invalidate();
   }
@@ -173,16 +181,18 @@ export function createStickyGroupHeaders({
     }
 
     const scrollBounds = nextUsesSelfScroll ? scroll.getBoundingClientRect() : null;
+    const desktopBounds = desktop && !mobileQuery.matches ? desktop.getBoundingClientRect() : null;
     const scrollPosition = nextUsesSelfScroll ? scroll.scrollTop : window.scrollY;
+    const origin = nextUsesSelfScroll ? scrollBounds.top : 0;
     const measuredEntries = entries.map((entry) => {
-      const sentinelBounds = entry.sentinel.getBoundingClientRect();
       const groupBounds = entry.group.getBoundingClientRect();
-      const origin = nextUsesSelfScroll ? scrollBounds.top : 0;
 
       return {
         entry,
-        start: sentinelBounds.top - origin + scrollPosition,
-        end: groupBounds.bottom - origin + scrollPosition
+        start: groupBounds.top + entry.group.clientTop - origin + scrollPosition,
+        end: groupBounds.bottom - origin + scrollPosition,
+        left: desktopBounds ? groupBounds.left - desktopBounds.left : 0,
+        width: groupBounds.width
       };
     });
 
@@ -193,8 +203,15 @@ export function createStickyGroupHeaders({
     mobileStuckHeight = nextMobileStuckHeight;
 
     for (const measurement of measuredEntries) {
-      measurement.entry.start = measurement.start;
-      measurement.entry.end = measurement.end;
+      const { entry, start, end, left, width } = measurement;
+      entry.start = start;
+      entry.end = end;
+      entry.left = left;
+      entry.width = width;
+    }
+
+    if (activeDesktopEntries.length) {
+      syncDesktopSlotGeometry();
     }
 
     geometryDirty = false;
@@ -206,33 +223,198 @@ export function createStickyGroupHeaders({
     const scrollPosition = usesSelfScroll ? scroll.scrollTop : window.scrollY;
 
     if (mobileQuery.matches) {
+      clearDesktopHeader();
       updateMobileState(scrollPosition);
       return;
     }
 
     clearMobileHeader();
-    const states = entries.map((entry) => {
-      const stickyTop = stickyOffset(entry.depth);
 
-      return entry.start < scrollPosition + stickyTop - STUCK_THRESHOLD_EPSILON
-        && entry.end > scrollPosition + stickyTop + stuckHeight;
-    });
+    const nextDesktop = [];
 
     for (let index = 0; index < entries.length; index += 1) {
       const entry = entries[index];
-      const stuck = states[index];
+      const stickyTop = stickyOffset(entry.depth);
 
-      if (entry.stuck === stuck) {
+      if (entry.start < scrollPosition + stickyTop - STUCK_THRESHOLD_EPSILON
+        && entry.end > scrollPosition + stickyTop + stuckHeight) {
+        nextDesktop.push(entry);
+      }
+    }
+
+    if (sameEntryList(activeDesktopEntries, nextDesktop)) {
+      return;
+    }
+
+    renderDesktopHeader(nextDesktop);
+    activeDesktopEntries = nextDesktop;
+  }
+
+  function renderDesktopHeader(stuckEntries) {
+    if (!desktop) {
+      return;
+    }
+
+    while (desktopSlots.length < stuckEntries.length) {
+      const slot = createDesktopSlot();
+      desktopSlots.push(slot);
+      desktop.append(slot.root);
+    }
+
+    for (let index = 0; index < desktopSlots.length; index += 1) {
+      const slot = desktopSlots[index];
+      const entry = stuckEntries[index] ?? null;
+
+      if (!entry) {
+        if (slot.entry) {
+          slot.entry = null;
+          slot.root.classList.remove("is-stuck");
+          delete slot.root.dataset.optionPath;
+          slot.pin.tabIndex = -1;
+        }
         continue;
       }
 
-      entry.stuck = stuck;
-      entry.sticky.classList.toggle("is-stuck", stuck);
+      if (slot.entry === entry) {
+        continue;
+      }
 
-      if (entry.pin) {
-        entry.pin.tabIndex = stuck ? 0 : -1;
+      slot.entry = entry;
+      slot.root.classList.add("is-stuck");
+      slot.root.style.setProperty("--editor-group-depth", String(entry.depth));
+
+      if (entry.group.dataset.optionPath) {
+        slot.root.dataset.optionPath = entry.group.dataset.optionPath;
+      } else {
+        delete slot.root.dataset.optionPath;
+      }
+
+      slot.title.textContent = entry.title;
+
+      if (entry.key) {
+        slot.key.textContent = entry.key;
+        slot.key.classList.remove("d-none");
+      } else {
+        slot.key.classList.add("d-none");
+      }
+
+      if (entry.badgesNode) {
+        slot.badges.replaceChildren(entry.badgesNode.cloneNode(true));
+        slot.badges.classList.remove("d-none");
+      } else if (!slot.badges.classList.contains("d-none")) {
+        slot.badges.replaceChildren();
+        slot.badges.classList.add("d-none");
+      }
+
+      const jumpLabel = `Jump to top of ${entry.label}`;
+      slot.pin.setAttribute("aria-label", jumpLabel);
+      slot.pin.title = jumpLabel;
+      slot.pin.tabIndex = 0;
+      applyDesktopSlotGeometry(slot, entry);
+    }
+
+    const hasStuck = stuckEntries.length > 0;
+
+    if (desktopVisible !== hasStuck) {
+      desktopVisible = hasStuck;
+      desktop.setAttribute("aria-hidden", hasStuck ? "false" : "true");
+      desktop.inert = !hasStuck;
+    }
+  }
+
+  function createDesktopSlot() {
+    const root = document.createElement("div");
+    root.className = "editor-group-sticky";
+
+    const stickyHeader = document.createElement("div");
+    stickyHeader.className = "editor-group-sticky-header editor-sticky-group-header px-3 d-flex align-items-center gap-2";
+
+    const stickyHeading = document.createElement("div");
+    stickyHeading.className = "editor-group-heading min-w-0 flex-grow-1";
+
+    const stickyTitleRow = document.createElement("div");
+    stickyTitleRow.className = "d-flex align-items-center gap-2 min-w-0";
+
+    const title = document.createElement("span");
+    title.className = "editor-group-title editor-item-title overflow-hidden fw-bold text-nowrap";
+    stickyTitleRow.append(title);
+
+    const key = document.createElement("code");
+    key.className = "editor-group-key d-block text-truncate d-none";
+    stickyTitleRow.append(key);
+
+    const badges = document.createElement("span");
+    badges.className = "d-inline-flex align-items-center gap-2 d-none";
+    stickyTitleRow.append(badges);
+
+    stickyHeading.append(stickyTitleRow);
+
+    const stickyActions = document.createElement("div");
+    stickyActions.className = "editor-group-actions d-flex align-items-center flex-shrink-0";
+
+    const pin = document.createElement("button");
+    pin.type = "button";
+    pin.className = "editor-icon-button editor-interactive-surface d-inline-grid editor-group-pin flex-shrink-0";
+    pin.tabIndex = -1;
+
+    const icon = document.createElement("i");
+    icon.className = "fa-solid fa-arrow-up";
+    icon.setAttribute("aria-hidden", "true");
+    pin.append(icon);
+
+    const slot = { root, title, key, badges, pin, entry: null, left: -1, width: -1 };
+    pin.addEventListener("click", () => {
+      if (slot.entry) {
+        scrollToGroup(slot.entry.group);
+      }
+    });
+
+    stickyActions.append(pin);
+    stickyHeader.append(stickyHeading, stickyActions);
+    root.append(stickyHeader);
+
+    return slot;
+  }
+
+  function applyDesktopSlotGeometry(slot, entry) {
+    if (slot.left !== entry.left) {
+      slot.left = entry.left;
+      slot.root.style.left = `${entry.left}px`;
+    }
+
+    if (slot.width !== entry.width) {
+      slot.width = entry.width;
+      slot.root.style.width = `${entry.width}px`;
+    }
+  }
+
+  function syncDesktopSlotGeometry() {
+    for (const slot of desktopSlots) {
+      if (slot.entry) {
+        applyDesktopSlotGeometry(slot, slot.entry);
       }
     }
+  }
+
+  function clearDesktopHeader() {
+    if (!desktop || (!activeDesktopEntries.length && !desktopVisible)) {
+      return;
+    }
+
+    activeDesktopEntries = [];
+    desktopVisible = false;
+
+    for (const slot of desktopSlots) {
+      if (slot.entry) {
+        slot.entry = null;
+        slot.root.classList.remove("is-stuck");
+        delete slot.root.dataset.optionPath;
+        slot.pin.tabIndex = -1;
+      }
+    }
+
+    desktop.setAttribute("aria-hidden", "true");
+    desktop.inert = true;
   }
 
   function updateMobileState(scrollPosition) {
@@ -247,19 +429,6 @@ export function createStickyGroupHeaders({
         || entry.depth > active.depth
         || (entry.depth === active.depth && entry.start > active.start))) {
         active = entry;
-      }
-    }
-
-    for (const entry of entries) {
-      if (!entry.stuck) {
-        continue;
-      }
-
-      entry.stuck = false;
-      entry.sticky.classList.remove("is-stuck");
-
-      if (entry.pin) {
-        entry.pin.tabIndex = -1;
       }
     }
 
@@ -384,6 +553,20 @@ export function createStickyGroupHeaders({
     schedule,
     scrollToGroup
   };
+}
+
+function sameEntryList(left, right) {
+  if (left.length !== right.length) {
+    return false;
+  }
+
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 function compactAncestorPath(ancestors) {

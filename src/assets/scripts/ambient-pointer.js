@@ -4,7 +4,8 @@ const ambientPointerQuery = window.matchMedia("(hover: hover) and (pointer: fine
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 export function initAmbientPointer() {
-  const pages = [...document.querySelectorAll(".page")].filter((page) => page instanceof HTMLElement);
+  const pages = [...document.querySelectorAll(".page")]
+    .filter((page) => page instanceof HTMLElement && !page.classList.contains("config-editor"));
 
   if (!pages.length || !ambientPointerQuery.matches || reducedMotionQuery.matches) {
     return;
@@ -70,7 +71,7 @@ export function initAmbientPointer() {
 
   const editorReducedMotionEnabled = () => document.documentElement.dataset.editorReduceMotion === "true";
   const update = (event) => {
-    if (editorReducedMotionEnabled()) {
+    if (editorReducedMotionEnabled() || pages.every((page) => page.hidden)) {
       return;
     }
 
