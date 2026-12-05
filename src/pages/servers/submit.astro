@@ -5,6 +5,8 @@ import Footer from "../../components/Footer.astro";
 import SectionOrnament from "../../components/SectionOrnament.astro";
 import ServerSubmitSkeleton from "../../components/ServerSubmitSkeleton.astro";
 import { SITE } from "../../config";
+import "../../assets/styles/server-cards.css";
+import "../../assets/styles/server-directory.css";
 
 const turnstileSiteKey = SITE.turnstileSiteKey;
 const isLocalBuild = SITE.isLocalBuild;
@@ -23,9 +25,9 @@ const canonicalUrl = SITE.serverDirectoryUrl ? `${SITE.serverDirectoryUrl}/submi
   <div class="page position-relative min-vh-100">
     <Header homeUrl={homeUrl} />
     <main>
-      <section class="servers servers-submit position-relative" aria-labelledby="server-submit-title">
+      <section class="site-section site-page servers-submit position-relative" aria-labelledby="server-submit-title">
         <div class="container position-relative z-1">
-          <div class="servers-page-head text-center mx-auto">
+          <div class="site-page-head text-center mx-auto">
             <h1 class="section-title mb-0" id="server-submit-title">Submit Your Server</h1>
             <SectionOrnament />
             <p class="section-kicker mx-auto">List your KingdomsX server for people who want to see the plugin in action and discover active communities using it.</p>

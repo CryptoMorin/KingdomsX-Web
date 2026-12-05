@@ -6,6 +6,8 @@ import SectionOrnament from "../../components/SectionOrnament.astro";
 import ServerCardSkeletons from "../../components/ServerCardSkeletons.astro";
 import { SITE } from "../../config";
 import { SERVER_REGIONS } from "../../server-listing-metadata";
+import "../../assets/styles/server-cards.css";
+import "../../assets/styles/server-directory.css";
 
 const homeUrl = SITE.url ? `${SITE.url}/` : "/";
 const canonicalUrl = SITE.serverDirectoryUrl ? `${SITE.serverDirectoryUrl}/` : undefined;
@@ -32,9 +34,9 @@ const pageDescription = "Browse public servers running KingdomsX, whether you wa
   <div class="page position-relative min-vh-100">
     <Header homeUrl={homeUrl} />
     <main>
-      <section class="servers servers-page position-relative" aria-labelledby="servers-directory-title">
+      <section class="site-section site-page position-relative" aria-labelledby="servers-directory-title">
         <div class="container position-relative z-1">
-          <div class="servers-page-head text-center mx-auto">
+          <div class="site-page-head text-center mx-auto">
             <h1 class="section-title mb-0" id="servers-directory-title">KingdomsX Servers</h1>
             <SectionOrnament />
             <p class="section-kicker mx-auto">{pageDescription}</p>

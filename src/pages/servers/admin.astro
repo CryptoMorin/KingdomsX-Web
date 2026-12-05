@@ -5,6 +5,8 @@ import Footer from "../../components/Footer.astro";
 import SectionOrnament from "../../components/SectionOrnament.astro";
 import ServerCardSkeletons from "../../components/ServerCardSkeletons.astro";
 import { SITE } from "../../config";
+import "../../assets/styles/server-cards.css";
+import "../../assets/styles/server-directory.css";
 
 const homeUrl = SITE.url ? `${SITE.url}/` : "/";
 const canonicalUrl = SITE.serverDirectoryUrl ? `${SITE.serverDirectoryUrl}/admin` : undefined;
@@ -23,16 +25,16 @@ const pageDescription = "Review submitted server listings, check their current s
   <div class="page position-relative min-vh-100">
     <Header homeUrl={homeUrl} />
     <main>
-      <section class="servers servers-admin position-relative" aria-labelledby="server-admin-title" data-server-admin data-local-build={String(SITE.isLocalBuild)}>
+      <section class="site-section site-page servers-admin position-relative" aria-labelledby="server-admin-title" data-server-admin data-local-build={String(SITE.isLocalBuild)}>
         <div class="container position-relative z-1">
-          <div class="servers-page-head text-center mx-auto">
+          <div class="site-page-head text-center mx-auto">
             <h1 class="section-title mb-0" id="server-admin-title">Server Review</h1>
             <SectionOrnament />
             <p class="section-kicker mx-auto">{pageDescription}</p>
           </div>
 
           <div class="servers-toolbar server-admin-toolbar d-flex flex-wrap align-items-stretch align-items-xl-center justify-content-between gap-3">
-            <div class="server-admin-controls d-flex flex-wrap align-items-stretch justify-content-start gap-2">
+            <div class="server-admin-controls d-flex flex-wrap align-items-stretch justify-content-start gap-2 min-w-0">
               <div class="server-admin-status-filter form-floating d-xl-none">
                 <select class="form-select dark-select" id="server-admin-status-filter" data-admin-status-select aria-label="Filter submissions by review state">
                   <option value="pending" selected>Pending</option>

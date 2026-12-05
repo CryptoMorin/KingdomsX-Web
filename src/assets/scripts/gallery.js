@@ -39,7 +39,7 @@ if (gallery) {
     const videoWrapper = document.createElement("div");
     const video = document.createElement("video");
 
-    videoWrapper.className = "gallery-viewer-video-wrap";
+    videoWrapper.className = "gallery-viewer-video-wrap d-grid place-items-center w-100 h-100";
     video.className = "gallery-viewer-video";
     video.src = videoSrc;
     video.setAttribute("aria-label", linkEl.dataset.pswpTitle || "");

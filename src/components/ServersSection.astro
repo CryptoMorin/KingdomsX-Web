@@ -3,7 +3,7 @@ import { SITE } from "../config";
 import SectionOrnament from "./SectionOrnament.astro";
 import ServerCardSkeletons from "./ServerCardSkeletons.astro";
 ---
-<section class="servers position-relative" id="servers" aria-labelledby="servers-title">
+<section class="site-section servers position-relative" id="servers" aria-labelledby="servers-title">
   <div class="container position-relative z-1">
     <div class="servers-heading text-center mx-auto">
       <h2 class="section-title mb-0" id="servers-title">KingdomsX Servers</h2>
@@ -15,7 +15,7 @@ import ServerCardSkeletons from "./ServerCardSkeletons.astro";
       <ServerCardSkeletons count={4} />
     </div>
 
-    <div class="servers-actions d-flex flex-column flex-sm-row justify-content-center gap-2">
+    <div class="servers-actions d-flex flex-column flex-sm-row justify-content-center gap-2 mt-4">
       <a class="btn btn-site btn-site-primary d-inline-flex align-items-center justify-content-center gap-2 fw-bold" href={SITE.servers}>
         <i class="fa-solid fa-list" aria-hidden="true"></i> View Servers
       </a>

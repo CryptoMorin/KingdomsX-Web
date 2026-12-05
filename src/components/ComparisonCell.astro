@@ -30,7 +30,7 @@ const ariaLabel = labels[normalized] || textValue;
 const cellClass = highlight ? "kingdomsx-column" : "";
 ---
 
-<td class:list={["comparison-cell", cellClass]} data-value={normalized} {...rest}>
+<td class:list={["comparison-cell", "min-w-0", cellClass]} data-value={normalized} {...rest}>
   {normalized === "yes" && (
     <span class="comparison-symbol comparison-symbol--yes" aria-label={ariaLabel} title={ariaLabel}>
       <i class="fa-solid fa-check" aria-hidden="true"></i>

@@ -1,0 +1,393 @@
+.servers {
+  --section-glow:
+    radial-gradient(circle at 50% 18%, var(--amber-tint-10), transparent 27rem),
+    radial-gradient(circle at 20% 82%, rgba(45, 64, 83, 0.2), transparent 25rem),
+    radial-gradient(circle at 84% 72%, rgba(255, 116, 23, 0.1), transparent 28rem);
+  padding: 5.75rem 0 6rem;
+}
+
+.servers-heading {
+  max-width: 47rem;
+}
+
+.servers-list {
+  margin-top: 1.75rem;
+}
+
+.server-card {
+  min-width: 0;
+  min-height: 18rem;
+}
+
+.server-card[data-server-highlighted] {
+  outline: var(--kingdomsx-focus-ring);
+  scroll-margin-top: calc(var(--kingdomsx-header-height) + 1rem);
+}
+
+.server-skeleton {
+  display: block;
+  overflow: hidden;
+  position: relative;
+  border: 0.0625rem solid var(--amber-tint-10);
+  border-radius: 0.375rem;
+  background:
+    linear-gradient(90deg, var(--amber-tint-05), var(--amber-tint-15), var(--amber-tint-05)),
+    rgba(7, 16, 25, 0.55);
+  background-size: 220% 100%;
+  animation: serverSkeletonSweep 1600ms ease-in-out infinite;
+}
+
+.server-skeleton-icon {
+  width: 4rem;
+  height: 4rem;
+}
+
+.server-skeleton-line {
+  width: 100%;
+  height: 0.875rem;
+}
+
+.server-skeleton-title {
+  width: 70%;
+  height: 1.125rem;
+}
+
+.server-skeleton-short {
+  width: 76%;
+}
+
+.server-skeleton-heading {
+  width: min(100%, 14rem);
+  height: 1.25rem;
+}
+
+.server-skeleton-chip {
+  width: 5.5rem;
+  height: 2rem;
+}
+
+.server-skeleton-avatar {
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 0.5rem;
+}
+
+.server-skeleton-box {
+  width: 100%;
+  height: 7rem;
+}
+
+.server-icon-frame {
+  width: 4rem;
+  height: 4rem;
+  border: 0.0625rem solid var(--amber-tint-25);
+  background:
+    radial-gradient(circle at 50% 20%, var(--amber-tint-15), transparent 3rem),
+    rgba(7, 16, 25, 0.6);
+  box-shadow: inset 0 0.0625rem 0 var(--white-tint-05), 0 0.75rem 1.5rem rgba(0, 0, 0, 0.2);
+}
+
+.server-icon {
+  object-fit: cover;
+  image-rendering: auto;
+}
+
+.server-card-main {
+  min-height: 4rem;
+}
+
+.server-card-tags {
+  min-width: fit-content;
+  max-width: 55%;
+}
+
+.server-card-title {
+  min-width: 0;
+  color: #fff1dc;
+  font-size: 1.125rem;
+  line-height: 1.2;
+}
+
+.server-address {
+  --bs-btn-padding-y: 0.375rem;
+  --bs-btn-padding-x: 0.75rem;
+  --bs-btn-font-size: 0.75rem;
+  --bs-btn-border-radius: 0.375rem;
+  --copy-icon-margin-left: 0.25rem;
+  --copy-icon-min-width: 1.375rem;
+  --copy-icon-padding-left: 0.625rem;
+  --copy-icon-padding-right: 0.125rem;
+  --copy-icon-font-size: 0.75rem;
+  --copy-icon-opacity: 0.85;
+  position: relative;
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  color: var(--amber);
+  font-family: "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.server-address.btn-site {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.server-address span {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+}
+
+.server-address-label {
+  flex: 0 0 auto;
+  color: #fff1dc;
+}
+
+.server-address:hover,
+.server-address:focus-visible,
+.server-address.is-copied {
+  color: var(--orange-light);
+}
+
+.server-status,
+.server-pill,
+.server-link {
+  min-height: 2rem;
+  padding: 0.375rem 0.625rem;
+  border: 0.0625rem solid var(--amber-tint-20);
+  border-radius: 0.375rem;
+  background: rgba(7, 16, 25, 0.45);
+  color: #d5dbe0;
+  font-size: 0.8rem;
+  line-height: 1.2;
+}
+
+.server-status,
+.server-pill {
+  font-weight: 800;
+}
+
+.server-status {
+  min-height: 1.5rem;
+  font-size: 0.75rem;
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+
+.server-status-stack {
+  min-width: fit-content;
+}
+
+.server-status-checked {
+  color: var(--dim);
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+  letter-spacing: 0;
+}
+
+.server-status::before {
+  content: "";
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0.75rem currentColor;
+}
+
+.server-status-online {
+  border-color: rgba(39, 225, 100, 0.3);
+  background: rgba(39, 225, 100, 0.1);
+  color: #a7f3d0;
+}
+
+.server-status-offline {
+  border-color: color-mix(in srgb, var(--danger) 25%, transparent);
+  background: color-mix(in srgb, var(--danger) 5%, transparent);
+  color: var(--danger-text);
+}
+
+.server-description,
+.server-motd,
+.servers-state,
+.server-submit-form .form-text {
+  color: #d5dbe0;
+}
+
+.server-description {
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.server-stat {
+  min-height: 3.375rem;
+  border: 0.0625rem solid var(--amber-tint-15);
+  background: rgba(7, 16, 25, 0.5);
+}
+
+.server-stat-icon {
+  width: 2rem;
+  height: 2rem;
+  background: var(--amber-tint-10);
+  color: var(--amber);
+  font-size: 0.8125rem;
+}
+
+.server-stat-label {
+  color: var(--dim);
+  font-size: 0.75rem;
+  font-weight: 900;
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+
+.server-stat-value {
+  min-width: 0;
+  color: #fff1dc;
+  font-size: 0.875rem;
+  line-height: 1.25;
+}
+
+.server-motd {
+  margin: 1rem 0 0;
+  padding-top: 1rem;
+  border-top: 0.0625rem solid var(--amber-tint-15);
+  font-size: 0.9rem;
+}
+
+.server-link {
+  transition: border-color 180ms ease, color 180ms ease, background 180ms ease;
+}
+
+.server-social-link {
+  min-width: 2.375rem;
+  height: 2.375rem;
+  font-size: 0.95rem;
+}
+
+.server-social-label {
+  grid-template-columns: 0fr;
+  margin-left: 0;
+  opacity: 0;
+  transition: grid-template-columns 220ms ease, margin-left 220ms ease, opacity 160ms ease;
+}
+
+.server-social-label > span {
+  min-width: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .server-social-link:hover .server-social-label,
+  .server-social-link:focus-visible .server-social-label {
+    grid-template-columns: 1fr;
+    margin-left: 0.5rem;
+    opacity: 1;
+  }
+}
+
+.server-link:hover,
+.server-link:focus-visible {
+  border-color: var(--amber-tint-40);
+  background: rgba(28, 44, 60, 0.7);
+  color: var(--amber);
+}
+
+.servers-state {
+  min-height: 10rem;
+  border: 0.0625rem solid var(--amber-tint-20);
+  background:
+    radial-gradient(circle at 50% 0%, var(--amber-tint-10), transparent 16rem),
+    rgba(7, 16, 25, 0.45);
+}
+
+.servers-state strong {
+  color: #fff1dc;
+  font-size: 1.05rem;
+}
+
+.servers-state span {
+  max-width: 29rem;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.servers-state-icon {
+  --site-feedback-icon-size: 3.5rem;
+  color: var(--amber);
+  font-size: 2.125rem;
+  filter: drop-shadow(0 0.5rem 1.25rem rgba(255, 116, 23, 0.25));
+}
+
+.servers-state-error {
+  color: var(--danger-text);
+}
+
+.servers-state-error .servers-state-icon,
+.servers-state-error strong {
+  color: var(--danger-text);
+}
+
+@media (max-width: 991.98px) {
+  .servers {
+    padding: 4.75rem 0 5rem;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .server-card-bottom.d-flex .server-links {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .server-card-bottom.d-flex > .btn-site,
+  .server-card-actions {
+    width: 100%;
+  }
+
+  .server-card-actions {
+    justify-content: center;
+  }
+
+  .server-card-actions .btn-site,
+  .server-card-actions > span {
+    flex: 1 1 12rem;
+  }
+
+  .server-card-actions > span .btn-site {
+    width: 100%;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .servers {
+    padding-top: 4rem;
+    padding-bottom: 4.25rem;
+  }
+
+  .server-card-tags {
+    max-width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .server-skeleton {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+@keyframes serverSkeletonSweep {
+  0% {
+    background-position: 120% 0;
+  }
+
+  100% {
+    background-position: -120% 0;
+  }
+}
