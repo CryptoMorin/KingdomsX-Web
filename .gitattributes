@@ -1,1 +1,6 @@
 src/data/config-editor/latest/example-config.yml -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+src/data/config-editor/addons/**/*.json linguist-generated=true
+src/data/config-editor/catalog/**/*.json linguist-generated=true
+src/data/config-editor/latest/**/*.json linguist-generated=true
+src/data/config-editor/runtime-options.json linguist-generated=true
+src/data/config-editor/spigot/**/*.json linguist-generated=true
