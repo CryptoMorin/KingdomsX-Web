@@ -833,6 +833,19 @@ describe("config files and ZIPs", () => {
     const oversized = new File([new Uint8Array(10 * 1024 * 1024 + 1)], "large.yml");
     await expect(openWorkspaceSelection([oversized])).rejects.toThrow("10 MiB");
   });
+
+  it("updates both session.fileName and session.document.name on rename", async () => {
+    const zip = zipSync({
+      "config.yml": encoder.encode("prefix: '[K]'\n"),
+      "old.yml": encoder.encode("enabled: true\n")
+    });
+    const workspace = await openWorkspaceSelection([new File([zip], "configs.zip")]);
+    const renamed = renameWorkspaceFile(workspace, "old.yml", "renamed.yml");
+
+    expect(renamed.fileName).toBe("renamed.yml");
+    expect(renamed.document.name).toBe("renamed.yml");
+    expect(renamed.downloadName).toBe("renamed-edited.yml");
+  });
 });
 
 async function remoteArchive({

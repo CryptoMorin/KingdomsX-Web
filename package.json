@@ -49,7 +49,7 @@
     "worker:typecheck": "tsc --noEmit -p worker/tsconfig.json && tsc --noEmit -p worker/server-directory/tsconfig.json && tsc --noEmit -p worker/tsconfig.test.json"
   },
   "dependencies": {
-    "@astrojs/sitemap": "^3.7.6",
+    "@astrojs/sitemap": "^3.7.7",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-yaml": "^6.1.3",
     "@codemirror/language": "^6.13.1",
@@ -63,7 +63,7 @@
     "@tsparticles/preset-fire": "^4.6.0",
     "@tsparticles/updater-rotate": "^4.6.0",
     "@tsparticles/updater-wobble": "^4.6.0",
-    "astro": "7.4.13",
+    "astro": "7.4.14",
     "bootstrap": "^5.3.9",
     "buffer": "6.0.3",
     "codemirror": "^6.0.2",
@@ -78,12 +78,13 @@
     "three": "0.187.0"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.10.0",
-    "@cloudflare/workers-types": "^5.20261127.1",
-    "@playwright/test": "^1.65.1",
+    "@biomejs/biome": "^2.6.10",
+    "@cloudflare/vitest-plugin": "^1.10.3",
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "@playwright/test": "^1.65.2",
     "typescript": "7.0.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.169.0",
+    "wrangler": "^4.171.0",
     "yaml": "^2.9.1"
   },
   "overrides": {
@@ -94,6 +95,6 @@
   "allowScripts": {
     "@tsparticles/engine": false,
     "esbuild@0.28.2": true,
-    "workerd@1.20261127.1": true
+    "workerd@1.20261201.1": true
   }
 }

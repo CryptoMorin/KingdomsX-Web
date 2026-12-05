@@ -23,7 +23,7 @@ export function fileSessionHasChanges(session) {
 export function renameFileSession(session, fileName) {
   session.fileName = fileName;
   session.downloadName = editedFileName(fileName);
-  session.document.fileName = fileName;
+  session.document.name = fileName;
   session.exported = false;
 }
 
