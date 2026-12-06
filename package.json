@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
+    "lint": "biome lint .",
+    "typecheck": "astro sync && tsc --noEmit",
     "build": "node scripts/build-site.mjs main",
     "preview": "npm run server-directory:preview",
     "preview:astro": "astro preview",
