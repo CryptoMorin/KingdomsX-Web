@@ -1,3 +1,4 @@
+import { element } from "./dom.js";
 import { labelForKey } from "./schema-options.js";
 import { unwrapNullable } from "./schema-types.js";
 import { attachRegistry, detachRegistry, registryForType } from "./spigot-registry.js";
@@ -330,18 +331,4 @@ function semanticDataList(type, values) {
   document.body.append(dataList);
   semanticDataLists.set(key, dataList.id);
   return dataList.id;
-}
-
-function element(tagName, className = "", text = "") {
-  const node = document.createElement(tagName);
-
-  if (className) {
-    node.className = className;
-  }
-
-  if (text) {
-    node.textContent = text;
-  }
-
-  return node;
 }

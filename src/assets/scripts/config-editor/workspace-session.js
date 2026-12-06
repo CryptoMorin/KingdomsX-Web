@@ -127,7 +127,7 @@ export async function restoreRemoteWorkspaceDraft(workspace, { name, bytes }) {
   restored.originalSupportEntries = new Map(workspace.originalSupportEntries);
   restored.removedFiles = new Map(
     workspace.files
-      .filter((session) => !draft.files.some((candidate) => samePath(candidate.fileName, session.fileName)))
+      .filter((session) => !draft.files.some((candidate) => sameFilePath(candidate.fileName, session.fileName)))
       .map((session) => [session.fileName, session.fileName])
   );
   restored.changedSupportFiles = new Set(
@@ -142,7 +142,7 @@ export async function restoreRemoteWorkspaceDraft(workspace, { name, bytes }) {
   );
   restored.removedSupportFiles = new Set(
     [...workspace.originalSupportEntries.keys()]
-      .filter((path) => !draft.archiveEntries.some((entry) => samePath(entry.path, path)))
+      .filter((path) => !draft.archiveEntries.some((entry) => sameFilePath(entry.path, path)))
   );
   restored.activePath = sessions.some((session) => session.fileName === workspace.activePath)
     ? workspace.activePath
@@ -316,7 +316,7 @@ export async function addWorkspaceSchematic(workspace, folder, level, file, { ma
 export async function replaceWorkspaceSchematic(workspace, path, file) {
   requireEditableSchematic(workspace, path);
 
-  const entry = workspaceSchematicFiles(workspace).find((candidate) => samePath(candidate.path, path));
+  const entry = workspaceSchematicFiles(workspace).find((candidate) => sameFilePath(candidate.path, path));
 
   if (!entry) {
     throw new Error("That schematic is no longer open.");
@@ -351,7 +351,7 @@ export function removeWorkspaceSchematic(workspace, path) {
   requireEditableSchematic(workspace, path);
 
   const index = workspace.archiveEntries.findIndex((entry) =>
-    SCHEMATIC_FILE.test(entry.path) && samePath(entry.path, path)
+    SCHEMATIC_FILE.test(entry.path) && sameFilePath(entry.path, path)
   );
 
   if (index < 0) {
@@ -450,7 +450,7 @@ export function createWorkspaceFile(workspace, fileName, source) {
     throw managedFileError(path);
   }
 
-  if (workspace.files.some((session) => samePath(session.fileName, path))) {
+  if (workspace.files.some((session) => sameFilePath(session.fileName, path))) {
     throw new Error(`${path} is already open.`);
   }
 
@@ -537,7 +537,7 @@ export function renameWorkspaceFile(workspace, fileName, nextFileName) {
     throw new Error("That config file is no longer open.");
   }
 
-  if (workspace.files.some((candidate) => candidate !== session && samePath(candidate.fileName, path))) {
+  if (workspace.files.some((candidate) => candidate !== session && sameFilePath(candidate.fileName, path))) {
     throw new Error(`${path} is already open.`);
   }
 
@@ -1210,7 +1210,7 @@ function requireEditableFileSet(workspace, ...paths) {
   }
 }
 
-function samePath(left, right) {
+function sameFilePath(left, right) {
   return left.toLocaleLowerCase("en-US") === right.toLocaleLowerCase("en-US");
 }
 

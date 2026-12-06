@@ -1,4 +1,5 @@
 import addonCatalog from "../../../data/config-editor/addons/index.json";
+import { escapeRegExp } from "./yaml-path.js";
 
 const addonById = new Map(addonCatalog.source.artifacts.map((artifact) => [artifact.addonId, {
   id: artifact.addonId,
@@ -144,8 +145,4 @@ function addonLabel(artifact) {
 
 function normalizePath(path) {
   return String(path ?? "").replaceAll("\\", "/").replace(/^\.\//, "");
-}
-
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

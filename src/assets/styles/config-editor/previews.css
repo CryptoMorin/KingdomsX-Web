@@ -1,0 +1,522 @@
+.editor-preview-surface {
+  width: min(78rem, calc(100% - 2rem));
+  border-color: rgba(88, 199, 243, 0.25);
+  background: var(--editor-surface-raised);
+}
+
+.editor-schematic-preview-title {
+  color: var(--text);
+  font-family: var(--display-font-family);
+  font-size: 1.25rem;
+}
+
+.editor-preview-copy {
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.5;
+}
+
+.editor-schematic-preview-meta .editor-pill,
+.editor-gui-preview-meta .editor-pill {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.editor-schematic-preview-source.is-workspace {
+  border-color: rgba(88, 199, 243, 0.4);
+  background: rgba(88, 199, 243, 0.1);
+  color: #c9f1ff;
+}
+
+.editor-schematic-preview-source.is-bundled {
+  border-color: rgba(251, 176, 59, 0.35);
+  background: var(--amber-tint-10);
+  color: #f4d8a7;
+}
+
+.editor-schematic-preview-level[aria-pressed="true"] {
+  border-color: rgba(88, 199, 243, 0.625);
+  background: rgba(88, 199, 243, 0.15);
+  color: #c9f1ff;
+}
+
+.editor-preview-notice {
+  padding: 0.65rem 0.75rem;
+  border: 0.0625rem solid rgba(251, 176, 59, 0.275);
+  border-radius: var(--editor-button-radius);
+  background: var(--amber-tint-075);
+  color: #f4d8a7;
+}
+
+.editor-schematic-preview-viewport {
+  height: clamp(18rem, 42vw, 32rem);
+  border: 0.0625rem solid rgba(88, 199, 243, 0.175);
+  background: #07131d;
+}
+
+.editor-schematic-preview-canvas,
+.editor-schematic-preview-status {
+  grid-area: 1 / 1;
+}
+
+.editor-drag-surface {
+  cursor: grab;
+  touch-action: none;
+}
+
+.editor-drag-surface:active {
+  cursor: grabbing;
+}
+
+.editor-schematic-preview-status {
+  z-index: 1;
+  place-self: center;
+  max-width: 34rem;
+  pointer-events: none;
+}
+
+.editor-gui-preview.is-expanded {
+  position: fixed;
+  z-index: 1051;
+  top: 50%;
+  left: 50%;
+  width: min(78rem, calc(100vw - 2rem));
+  height: fit-content;
+  max-height: calc(100dvh - 2rem);
+  margin: 0 !important;
+  overflow: auto;
+  box-shadow: 0 1.5rem 5rem rgba(0, 0, 0, 0.625);
+  transform: translate(-50%, -50%);
+}
+
+.editor-gui-preview-close {
+  display: none;
+}
+
+.editor-gui-preview.is-expanded .editor-gui-preview-close {
+  display: inline-grid;
+}
+
+.editor-gui-preview.is-expanded .editor-inventory {
+  width: min(33rem, 100%);
+}
+
+.editor-gui-preview-backdrop {
+  position: fixed;
+  z-index: 1050;
+  inset: 0;
+  background: rgba(1, 6, 10, 0.775);
+  backdrop-filter: blur(0.2rem);
+}
+
+.editor-gui-preview-launcher {
+  padding: 0.55rem 0.75rem;
+  border-radius: 999rem;
+  box-shadow: 0 0.8rem 2rem rgba(0, 0, 0, 0.4);
+  font-size: 0.72rem;
+  pointer-events: auto;
+}
+
+body.editor-navigation-open .editor-gui-preview-launcher,
+.editor-gui-preview-launcher[hidden],
+.editor-gui-preview-backdrop[hidden] {
+  display: none !important;
+}
+
+.editor-gui-preview-workspace.has-selected-slot {
+  display: grid;
+  grid-template-columns: minmax(18rem, 1fr) minmax(17rem, 21rem);
+  align-items: start;
+  gap: 1rem;
+}
+
+.editor-gui-slot-pane {
+  border-color: rgba(88, 199, 243, 0.3);
+  background: rgba(7, 18, 27, 0.95);
+}
+
+.editor-gui-slot-pane-title {
+  color: var(--text);
+  font-family: var(--display-font-family);
+  font-size: 1.15rem;
+}
+
+.editor-gui-slot-pane-warning {
+  padding: 0.55rem 0.65rem;
+  font-size: 0.68rem;
+  line-height: 1.45;
+}
+
+.editor-gui-slot-option {
+  border: 0.0625rem solid rgba(88, 199, 243, 0.2);
+  background: rgba(12, 30, 42, 0.675);
+}
+
+.editor-inventory {
+  width: min(27.5rem, 100%);
+}
+
+.editor-inventory-stage {
+  background: #c6c6c6;
+  box-shadow: 0 1rem 2.4rem rgba(0, 0, 0, 0.25);
+  image-rendering: pixelated;
+}
+
+.editor-inventory-canvas {
+  opacity: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+
+.editor-inventory-stage.is-ready .editor-inventory-canvas {
+  opacity: 1;
+}
+
+.editor-inventory-stage.is-ready {
+  background: transparent;
+}
+
+.editor-inventory-overlay {
+  z-index: 2;
+  inset: 0;
+}
+
+.editor-inventory-loading {
+  z-index: 1;
+  inset: 50% auto auto 50%;
+  width: min(80%, 22rem);
+  color: #3f3f3f;
+  font-size: 0.8rem;
+  transform: translate(-50%, -50%);
+}
+
+.editor-inventory-stage.has-render-error {
+  border: 0.2rem solid #8f3030;
+}
+
+.editor-inventory-slot {
+  min-width: 0;
+  padding: 0;
+  border: 0.0625rem solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: #fff;
+  image-rendering: pixelated;
+  cursor: pointer;
+}
+
+.editor-inventory-slot.has-button {
+  cursor: pointer;
+}
+
+.editor-inventory-slot.is-inherited {
+  box-shadow: inset 0 0 0 0.12rem rgba(255, 213, 100, 0.9);
+}
+
+.editor-inventory-slot.has-button:hover,
+.editor-inventory-slot.has-button:focus-visible,
+.editor-inventory-slot:not(.has-button):hover,
+.editor-inventory-slot:not(.has-button):focus-visible,
+.editor-inventory-slot.is-selected,
+.editor-inventory-slot.is-drop-target {
+  z-index: 5;
+  outline: 0.14rem solid rgba(255, 255, 255, 0.95);
+  outline-offset: -0.14rem;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.editor-inventory-slot.is-selected {
+  z-index: 4;
+  outline-color: var(--amber);
+  background: rgba(251, 176, 59, 0.175);
+}
+
+.editor-inventory-slot.has-collision {
+  box-shadow: inset 0 0 0 0.16rem #ff7417;
+}
+
+.editor-inventory-slot.is-dragging {
+  opacity: 0.5;
+}
+
+.editor-inventory-number {
+  top: 0.08rem;
+  left: 0.14rem;
+  z-index: 2;
+  color: rgba(255, 255, 255, 0.625);
+  font-family: monospace;
+  font-size: clamp(0.35rem, 0.75vw, 0.52rem);
+  line-height: 1;
+  opacity: 0;
+  text-shadow: 0.05rem 0.05rem #222;
+}
+
+.editor-inventory-conditional-materials {
+  z-index: 1;
+  inset: 0.08rem;
+  pointer-events: none;
+}
+
+.editor-material-icon.editor-inventory-conditional-material {
+  position: absolute;
+  width: 58%;
+  height: 58%;
+}
+
+.editor-inventory-conditional-materials[data-count="1"] .editor-inventory-conditional-material {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.editor-inventory-conditional-materials[data-count="2"] .editor-inventory-conditional-material {
+  top: 21%;
+}
+
+.editor-inventory-conditional-materials[data-count="2"] .editor-inventory-conditional-material:first-child {
+  left: 0;
+}
+
+.editor-inventory-conditional-materials[data-count="2"] .editor-inventory-conditional-material:last-child {
+  right: 0;
+}
+
+.editor-inventory-conditional-materials[data-count="3"] .editor-inventory-conditional-material:nth-child(1) {
+  top: 0;
+  left: 21%;
+}
+
+.editor-inventory-conditional-materials[data-count="3"] .editor-inventory-conditional-material:nth-child(2),
+.editor-inventory-conditional-materials[data-count="4"] .editor-inventory-conditional-material:nth-child(3) {
+  bottom: 0;
+  left: 0;
+}
+
+.editor-inventory-conditional-materials[data-count="3"] .editor-inventory-conditional-material:nth-child(3),
+.editor-inventory-conditional-materials[data-count="4"] .editor-inventory-conditional-material:nth-child(4) {
+  right: 0;
+  bottom: 0;
+}
+
+.editor-inventory-conditional-materials[data-count="4"] .editor-inventory-conditional-material:nth-child(1) {
+  top: 0;
+  left: 0;
+}
+
+.editor-inventory-conditional-materials[data-count="4"] .editor-inventory-conditional-material:nth-child(2) {
+  top: 0;
+  right: 0;
+}
+
+.editor-material-icon.editor-inventory-condition-preview {
+  position: absolute;
+  z-index: 2;
+  inset: 0.08rem;
+  display: none;
+  width: auto;
+  height: auto;
+  pointer-events: none;
+}
+
+.editor-inventory-slot.is-previewing-conditions .editor-inventory-conditional-materials {
+  display: none;
+}
+
+.editor-inventory-slot.is-previewing-conditions .editor-inventory-condition-preview {
+  display: grid;
+}
+
+.editor-inventory-slot:hover .editor-inventory-number,
+.editor-inventory-slot:focus-visible .editor-inventory-number {
+  opacity: 1;
+}
+
+.editor-material-icon {
+  position: relative;
+  place-items: center;
+  color: #8edcff;
+  image-rendering: pixelated;
+  isolation: isolate;
+}
+
+.editor-material-icon > img,
+.editor-material-icon-model {
+  image-rendering: pixelated;
+}
+
+.editor-material-icon.is-loading {
+  color: rgba(142, 220, 255, 0.45);
+}
+
+.editor-inventory-state-count {
+  z-index: 3;
+  right: 0.16rem;
+  bottom: 0.16rem;
+  display: inline-flex;
+  min-width: 1rem;
+  padding: 0.05rem 0.2rem;
+  border-color: transparent;
+  background: var(--amber-tint-15);
+  color: var(--amber);
+  font-size: 0.46rem;
+}
+
+.editor-inventory-slot:not(.is-previewing-conditions) .editor-inventory-state-count {
+  display: none;
+}
+
+.editor-inventory-inherited {
+  top: 0.14rem;
+  right: 0.18rem;
+  color: var(--amber);
+  font-size: 0.46rem;
+  line-height: 1;
+}
+
+.editor-minecraft-tooltip {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 0.35rem);
+  left: 50%;
+  display: none;
+  width: max-content;
+  max-width: min(36rem, calc(100vw - 2rem));
+  padding: 0.45rem;
+  border: 0.12rem solid #2a0862;
+  background: rgba(16, 0, 16, 0.95);
+  color: #fff;
+  pointer-events: none;
+  text-align: left;
+  transform: translateX(-50%);
+  filter: none;
+  box-shadow:
+    inset 0 0 0 0.08rem #100010,
+    0 0.45rem 1rem rgba(0, 0, 0, 0.55);
+}
+
+.editor-inventory-slot:hover .editor-minecraft-tooltip,
+.editor-inventory-slot:focus-visible .editor-minecraft-tooltip {
+  display: block;
+}
+
+.editor-inventory-slot.is-behind-editor-header .editor-minecraft-tooltip {
+  display: none;
+}
+
+.editor-minecraft-tooltip .editor-message-preview {
+  border: 0;
+  background: transparent;
+}
+
+.editor-minecraft-tooltip .editor-message-preview-heading,
+.editor-minecraft-tooltip .editor-message-preview-details {
+  display: none;
+}
+
+.editor-minecraft-tooltip .editor-message-preview .editor-message-preview-body {
+  min-height: 0;
+  max-height: none;
+  padding: 0.1rem 0.2rem;
+  background: transparent;
+  overflow: visible;
+}
+
+.editor-minecraft-tooltip .editor-message-preview-line {
+  min-height: 1.3em;
+  color: #fff;
+  text-shadow: 0.06rem 0.06rem #202020;
+}
+
+.editor-condition-label {
+  min-width: min(13rem, 100%);
+  padding: 0.15rem 0.2rem 0.35rem;
+  color: #d8b8ff;
+  font-family: var(--editor-mono);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  text-shadow: 0.06rem 0.06rem #202020;
+}
+
+.editor-minecraft-tooltip-position {
+  color: var(--amber);
+}
+
+.editor-minecraft-tooltip-progress {
+  height: 0.12rem;
+  background: rgba(216, 184, 255, 0.175);
+}
+
+.editor-minecraft-tooltip-progress::after {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #d8b8ff;
+  content: "";
+  transform-origin: left;
+  animation: editor-condition-preview-progress var(--editor-condition-preview-duration) linear forwards;
+}
+
+@keyframes editor-condition-preview-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.editor-grow-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.editor-material-control-icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 0.0625rem solid rgba(88, 199, 243, 0.225);
+  border-radius: 0.45rem;
+  background: rgba(8, 21, 31, 0.9);
+  box-shadow: inset 0 0 0 0.0625rem rgba(255, 255, 255, 0.025);
+}
+
+.editor-material-control-icon > img {
+  width: 78%;
+  height: 78%;
+}
+
+.editor-sound-control-preview {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.editor-sound-control-preview:disabled {
+  transform: none;
+  opacity: 0.625;
+}
+
+.editor-gui-preview-search {
+  width: min(100%, 18rem);
+}
+
+.editor-gui-preview-unplaced-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+}
+
+.editor-gui-unplaced {
+  color: var(--dim);
+}
+
+.editor-gui-item-action {
+  border: 0.0625rem solid rgba(88, 199, 243, 0.25);
+  background: rgba(12, 30, 42, 0.7);
+  color: var(--dim);
+}
+
+.editor-gui-item-icon {
+  width: 3rem;
+  height: 3rem;
+}
+
+.editor-minecraft-tooltip.editor-gui-item-tooltip {
+  position: static;
+  display: block;
+  width: max-content;
+  min-width: 0;
+  flex: 0 1 auto;
+  transform: none;
+}

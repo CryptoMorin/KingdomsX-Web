@@ -1,4 +1,5 @@
 import { labelForKey } from "./schema-options.js";
+import { directChildren } from "./yaml-path.js";
 import { parseSimpleLiteral, pathKey } from "./yaml-source.js";
 import { lorePreviewText } from "./lore-value.js";
 import { parseAnchoredValue } from "./kingdoms-yaml.js";
@@ -606,11 +607,4 @@ function rawListValues(index, path) {
   const entry = index.byPath.get(pathKey(path));
 
   return (entry?.collectionItems ?? []).map((item) => parseSimpleLiteral(item.source).value);
-}
-
-function directChildren(index, path) {
-  return index.entries.filter((entry) =>
-    entry.path.length === path.length + 1
-      && path.every((segment, position) => entry.path[position] === segment)
-  );
 }

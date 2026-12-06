@@ -1,3 +1,5 @@
+import { element } from "./dom.js";
+
 let richDialogId = 0;
 
 export function richValueTrigger(label, content) {
@@ -91,18 +93,4 @@ function iconButton(label, iconClass) {
   button.append(icon);
 
   return button;
-}
-
-function element(tagName, className = "", text = "") {
-  const node = document.createElement(tagName);
-
-  if (className) {
-    node.className = className;
-  }
-
-  if (text) {
-    node.textContent = text;
-  }
-
-  return node;
 }

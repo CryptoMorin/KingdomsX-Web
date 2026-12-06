@@ -2,6 +2,7 @@ import { typeAtPath, unwrapNullable } from "./schema-types.js";
 import { labelForKey } from "./schema-options.js";
 import { optionTier } from "./editor-capabilities.js";
 import { isMessageEntryType, messageEntryType } from "./message-entry.js";
+import { isDescendantPath, samePath } from "./yaml-path.js";
 
 export const GENERAL_SECTION = "__general__";
 
@@ -158,7 +159,7 @@ function buildSection(key, rootPath, entries, rootSchema, availableEntries = ent
       continue;
     }
 
-    if (complexSequences.some((sequence) => isDescendant(entry.path, sequence.path))) {
+    if (complexSequences.some((sequence) => isDescendantPath(entry.path, sequence.path))) {
       continue;
     }
 
@@ -367,14 +368,6 @@ function populateGroupCounts(group) {
 
 function countVisibleGroups(group) {
   return group.groups.reduce((total, child) => total + 1 + countVisibleGroups(child), 0);
-}
-
-function samePath(left, right) {
-  return left.length === right.length && left.every((segment, index) => segment === right[index]);
-}
-
-function isDescendant(path, parentPath) {
-  return path.length > parentPath.length && parentPath.every((segment, index) => path[index] === segment);
 }
 
 function isComplexSequence(entry, type) {

@@ -6,10 +6,9 @@ import {
   MATH_FUNCTION_GROUPS,
   MATH_OPERATOR_GROUPS
 } from "./language-catalog.js";
+import { createFloatingControl, element } from "./dom.js";
 import { insertionLibrary } from "./insertion-library.js";
 import { DURATION_UNITS } from "./value-controls.js";
-
-let labeledControlId = 0;
 
 const VARIABLE_HELP = {
   lvl: "Current upgrade level",
@@ -208,7 +207,10 @@ export function expressionCalculator(input) {
       samples.set(name, field);
     }
 
-    controls.replaceChildren(...names.map((name) => labeledControl(name, samples.get(name))));
+    controls.replaceChildren(...names.map((name) => createFloatingControl(name, samples.get(name), {
+      idPrefix: "editor-expression-sample",
+      requirePlaceholder: false
+    })));
     calculate();
   };
 
@@ -260,7 +262,10 @@ export function conditionCalculator(input) {
       samples.set(name, field);
     }
 
-    controls.replaceChildren(...names.map((name) => labeledControl(name, samples.get(name))));
+    controls.replaceChildren(...names.map((name) => createFloatingControl(name, samples.get(name), {
+      idPrefix: "editor-expression-sample",
+      requirePlaceholder: false
+    })));
     calculate();
   };
 
@@ -279,17 +284,6 @@ function tokenButton(label, help, kind, onClick) {
   node.setAttribute("aria-label", `Insert ${label}: ${help}`);
   node.addEventListener("click", onClick);
   return node;
-}
-
-function labeledControl(label, control) {
-  const root = element("div", "form-floating editor-floating");
-  const id = control.id || `editor-expression-sample-${++labeledControlId}`;
-  control.id = id;
-  control.placeholder = label;
-  const fieldLabel = element("label", "", label);
-  fieldLabel.htmlFor = id;
-  root.append(control, fieldLabel);
-  return root;
 }
 
 function unique(values) {
@@ -347,18 +341,4 @@ function insertSnippet(input, value, afterInsert = () => {}) {
 
   input.focus();
   afterInsert();
-}
-
-function element(tagName, className = "", text = "") {
-  const node = document.createElement(tagName);
-
-  if (className) {
-    node.className = className;
-  }
-
-  if (text) {
-    node.textContent = text;
-  }
-
-  return node;
 }

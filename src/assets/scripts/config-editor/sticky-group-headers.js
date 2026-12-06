@@ -474,7 +474,7 @@ export function createStickyGroupHeaders({
     }
 
     const tree = document.createElement("ul");
-    tree.className = "editor-tree editor-mobile-group-tree list-unstyled m-0 p-0";
+    tree.className = "editor-tree editor-mobile-group-tree list-unstyled p-0";
     tree.setAttribute("aria-label", "Parent groups");
     let branch = tree;
 
@@ -512,7 +512,7 @@ export function createStickyGroupHeaders({
 
       if (index < entry.ancestors.length - 1) {
         const children = document.createElement("ul");
-        children.className = "editor-tree editor-mobile-group-tree list-unstyled m-0 p-0";
+        children.className = "editor-tree editor-mobile-group-tree list-unstyled p-0";
         item.append(children);
         branch = children;
       }

@@ -1,5 +1,6 @@
 import { workspaceSupportFiles } from "./workspace-session.js";
 import { evaluateExpression } from "./expression-evaluator.js";
+import { escapeRegExp } from "./yaml-path.js";
 import { parseSimpleLiteral, pathKey } from "./yaml-source.js";
 
 const BUILDING_SCHEMAS = new Map([
@@ -189,8 +190,4 @@ function decodeBase64(value) {
   const binary = globalThis.atob(value);
 
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
-}
-
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

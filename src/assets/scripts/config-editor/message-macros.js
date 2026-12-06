@@ -1,5 +1,6 @@
 import { parseBlockScalar } from "./kingdoms-yaml.js";
 import { expandEffectiveAliases } from "./shared-settings.js";
+import { escapeRegExp, hasPathPrefix } from "./yaml-path.js";
 import { parseSimpleLiteral } from "./yaml-source.js";
 
 const MESSAGE_MACRO = /\{\$([^${}]+)}/g;
@@ -157,7 +158,7 @@ function collectProfileDefinitions(target, entries, parentPath, fileName) {
   for (const entry of entries) {
     if (entry.container
       || entry.path.length !== parentPath.length + 1
-      || !startsWith(entry.path, parentPath)) {
+      || !hasPathPrefix(entry.path, parentPath)) {
       continue;
     }
 
@@ -172,7 +173,7 @@ function collectProfileDefinitions(target, entries, parentPath, fileName) {
 
 function collectLanguageReferences(target, entries, fileName) {
   for (const entry of entries) {
-    if (entry.container || !entry.path?.length || startsWith(entry.path, ["variables"])) {
+    if (entry.container || !entry.path?.length || hasPathPrefix(entry.path, ["variables"])) {
       continue;
     }
 
@@ -192,7 +193,7 @@ function collectDefinitions(target, session, parentPath) {
   for (const entry of index.entries) {
     if (entry.container
       || entry.path.length !== parentPath.length + 1
-      || !startsWith(entry.path, parentPath)) {
+      || !hasPathPrefix(entry.path, parentPath)) {
       continue;
     }
 
@@ -293,14 +294,6 @@ function guiLanguage(path) {
   return /(?:^|\/)guis\/([^/]+)\//i.exec(normalizePath(path))?.[1] ?? "";
 }
 
-function startsWith(path, prefix) {
-  return prefix.every((segment, index) => path[index] === segment);
-}
-
 function displayPath(path) {
   return path?.length ? path.join(" → ") : "This file";
-}
-
-function escapeRegExp(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

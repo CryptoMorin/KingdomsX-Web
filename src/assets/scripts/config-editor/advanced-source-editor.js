@@ -527,7 +527,7 @@ export function createAdvancedSourceEditor({
 }
 
 export function createReadonlySourceEditor({ host, ariaLabel = "Exact YAML source" }) {
-  let view = new EditorView({
+  const view = new EditorView({
     state: EditorState.create({
       doc: "",
       extensions: yamlEditorExtensions({ ariaLabel, readOnly: true })

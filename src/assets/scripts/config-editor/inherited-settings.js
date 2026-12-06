@@ -6,6 +6,7 @@ import {
   parseBlockScalar,
   parseImportedAnchor
 } from "./kingdoms-yaml.js";
+import { indexFromEntries, isDescendantPath, samePath } from "./yaml-path.js";
 import { parseSimpleLiteral, pathKey, scanAnchorTokens } from "./yaml-source.js";
 import { resolveImportPath } from "./workspace-dependencies.js";
 import { expandEffectiveFunctions } from "./generated-settings.js";
@@ -113,7 +114,7 @@ function importParameters(index, importName, parent) {
   const parameters = moduleParameterDefaults(parent);
 
   for (const [name, input] of index.entries
-    .filter((entry) => entry.path.length === prefix.length + 1 && startsWith(entry.path, prefix))
+    .filter((entry) => entry.path.length === prefix.length + 1 && isDescendantPath(entry.path, prefix))
     .map((entry) => [entry.key, parameterInput(index, entry)])) {
     parameters.set(name, input);
   }
@@ -147,7 +148,7 @@ function parameterInput(index, entry) {
     value: blockScalar?.content ?? String(parseSimpleLiteral(entry.source).value ?? ""),
     collectionItems: entry.collectionItems?.map((item) => ({ ...item })) ?? null,
     blockScalar,
-    descendants: index.entries.filter((candidate) => startsWith(candidate.path, entry.path))
+    descendants: index.entries.filter((candidate) => isDescendantPath(candidate.path, entry.path))
   };
 }
 
@@ -183,7 +184,7 @@ function collectImportedAnchors(index, importName, parent, parameters, sourceNam
 
     const substituted = [
       parentEntry,
-      ...parent.entries.filter((entry) => startsWith(entry.path, parentEntry.path))
+      ...parent.entries.filter((entry) => isDescendantPath(entry.path, parentEntry.path))
     ].flatMap((entry) => substituteEntries(entry, parameters, sourceName));
     definitions.set(imported.localName, {
       entry: substituted[0],
@@ -326,7 +327,7 @@ function mergeEntries(baseEntries, overlayEntries) {
       const candidate = merged[index];
 
       if (samePath(candidate.path, entry.path)
-        || ((blocksChildren || parentStopsAtExisting) && startsWith(candidate.path, entry.path))) {
+        || ((blocksChildren || parentStopsAtExisting) && isDescendantPath(candidate.path, entry.path))) {
         merged.splice(index, 1);
       }
     }
@@ -368,25 +369,10 @@ function profileIndex(options) {
   return indexFromEntries(entries);
 }
 
-function indexFromEntries(entries) {
-  return {
-    entries,
-    byPath: new Map(entries.map((entry) => [pathKey(entry.path), entry]))
-  };
-}
-
 function emptyIndex() {
   return { entries: [], byPath: new Map() };
 }
 
 function specialRoot(key) {
   return key === "(module)" || key === "(import)";
-}
-
-function startsWith(path, prefix) {
-  return path.length > prefix.length && prefix.every((segment, index) => path[index] === segment);
-}
-
-function samePath(left, right) {
-  return left.length === right.length && left.every((segment, index) => segment === right[index]);
 }

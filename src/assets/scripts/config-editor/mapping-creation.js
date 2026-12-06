@@ -1,6 +1,7 @@
 import { isEnchantKeyType, mappingKeyHelp, mappingKeyLabel } from "./mapping-key-control.js";
 import { labelForKey } from "./schema-options.js";
 import { unwrapNullable } from "./schema-types.js";
+import { samePath } from "./yaml-path.js";
 
 export function mappingCreationSpec({
   schemaId = "",
@@ -437,10 +438,6 @@ function isOutpostStock(fileName, group) {
   return /(?:^|\/)Structures\/outpost\.ya?ml$/i.test(path)
     && !/(?:^|\/)guis\//i.test(path)
     && samePath(group.path, ["stocks"]);
-}
-
-function samePath(left = [], right = []) {
-  return left.length === right.length && left.every((segment, index) => segment === right[index]);
 }
 
 function formatList(values) {

@@ -1,5 +1,6 @@
 import { buildGuiPreview } from "./gui-preview.js";
 import { unwrapNullable } from "./schema-types.js";
+import { directChildren } from "./yaml-path.js";
 import { parseSimpleLiteral } from "./yaml-source.js";
 import { customYamlWarnings } from "./kingdoms-yaml-validation.js";
 
@@ -333,13 +334,6 @@ function allOwners(sections) {
   };
   sections.forEach(visit);
   return owners;
-}
-
-function directChildren(index, path) {
-  return index.entries.filter((entry) =>
-    entry.path.length === path.length + 1
-      && path.every((segment, position) => entry.path[position] === segment)
-  );
 }
 
 function scalarValue(index, path) {

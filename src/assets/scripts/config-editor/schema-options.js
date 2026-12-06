@@ -1,5 +1,13 @@
+import { editorOverrides } from "./editor-overrides.js";
 import { unwrapNullable } from "./schema-types.js";
-import { helpForSetting } from "./setting-guidance.js";
+
+const guidance = editorOverrides.settingGuidance.map((entry) => ({
+  ...entry,
+  pathPattern: compileGuidancePattern(entry.pathPattern),
+  keyPattern: compileGuidancePattern(entry.keyPattern),
+  typePattern: compileGuidancePattern(entry.typePattern),
+  commentsPattern: compileGuidancePattern(entry.commentsPattern)
+}));
 
 export function labelForKey(key) {
   return key
@@ -59,6 +67,38 @@ export function optionFamilyHelp(entry, type, path = [], schemaId = "") {
     syntax: entry?.syntax,
     comments: entry?.comments
   });
+}
+
+function helpForSetting(field = {}) {
+  const context = {
+    schemaId: field.schemaId ?? "",
+    path: field.path ?? [],
+    key: field.key ?? field.path?.at(-1) ?? "",
+    typeNames: field.typeNames ?? [field.typeName ?? field.type?.typeName ?? ""],
+    syntax: field.syntax?.kind ?? field.syntax ?? "",
+    comments: Array.isArray(field.comments) ? field.comments.join(" ") : String(field.comments ?? "")
+  };
+  const match = guidance.find((entry) => matchesGuidance(entry, context));
+
+  return match ? { id: match.id, title: match.title, body: match.body } : null;
+}
+
+function matchesGuidance(rule, context) {
+  const constraints = [
+    rule.schemaId && context.schemaId === rule.schemaId,
+    rule.root && context.path[0] === rule.root,
+    rule.syntax && context.syntax === rule.syntax,
+    rule.pathPattern?.test([...context.path, context.key].filter(Boolean).join(".")),
+    rule.keyPattern?.test(context.key),
+    rule.typePattern && context.typeNames.some((typeName) => rule.typePattern.test(typeName)),
+    rule.commentsPattern?.test(context.comments)
+  ].filter((value) => value !== undefined);
+
+  return constraints.length > 0 && constraints.every(Boolean);
+}
+
+function compileGuidancePattern(pattern) {
+  return pattern ? new RegExp(pattern, "i") : undefined;
 }
 
 function guidanceTypeNames(type, seen = new Set()) {

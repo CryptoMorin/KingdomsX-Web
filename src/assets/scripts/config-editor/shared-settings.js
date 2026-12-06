@@ -6,6 +6,7 @@ import {
   parseBlockScalar,
   parseSequenceMerge
 } from "./kingdoms-yaml.js";
+import { indexFromEntries, isDescendantPath } from "./yaml-path.js";
 import { parseSimpleLiteral, pathKey } from "./yaml-source.js";
 
 export function expandEffectiveAliases(index, importedDefinitions = new Map()) {
@@ -160,7 +161,7 @@ function resolveDefinition(index, importedDefinitions, name, useEntry) {
 function definitionFromIndex(index, entry) {
   return {
     entry,
-    descendants: index.entries.filter((candidate) => startsWith(candidate.path, entry.path)),
+    descendants: index.entries.filter((candidate) => isDescendantPath(candidate.path, entry.path)),
     origin: entry.origin ?? ""
   };
 }
@@ -192,12 +193,4 @@ function sharedEntry(template, path, useEntry, definition, name, { root = false 
 
 function withoutAnchor(source) {
   return String(source).replace(/^(\s*)&[A-Za-z0-9_-]+(?:[ \t])?/, "$1");
-}
-
-function indexFromEntries(entries) {
-  return { entries, byPath: new Map(entries.map((entry) => [pathKey(entry.path), entry])) };
-}
-
-function startsWith(path, prefix) {
-  return path.length > prefix.length && prefix.every((segment, index) => path[index] === segment);
 }

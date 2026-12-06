@@ -6,6 +6,7 @@ import {
   parseBlockScalar,
   parseFunctionCall
 } from "./kingdoms-yaml.js";
+import { hasPathPrefix, indexFromEntries, isDescendantPath } from "./yaml-path.js";
 import { parseSimpleLiteral, pathKey } from "./yaml-source.js";
 
 export function expandEffectiveFunctions(index) {
@@ -43,7 +44,7 @@ export function expandEffectiveFunctions(index) {
   const replacedCollections = expandedCollections(index, definitions);
   const localPaths = new Set(index.entries
     .filter((entry) => !directCalls.has(pathKey(entry.path))
-      && !skippedNamedPaths.some((path) => startsWithOrEqual(entry.path, path)))
+      && !skippedNamedPaths.some((path) => hasPathPrefix(entry.path, path)))
     .map((entry) => pathKey(entry.path)));
   const expanded = [];
 
@@ -56,7 +57,7 @@ export function expandEffectiveFunctions(index) {
       continue;
     }
 
-    if (skippedNamedPaths.some((path) => startsWithOrEqual(original.path, path))) {
+    if (skippedNamedPaths.some((path) => hasPathPrefix(original.path, path))) {
       continue;
     }
 
@@ -94,7 +95,7 @@ function functionDefinitions(index) {
         position,
         parameters: (args?.collectionItems ?? []).map((item) => String(parseSimpleLiteral(item.source).value)),
         result,
-        resultEntries: index.entries.filter((candidate) => startsWith(candidate.path, result.path))
+        resultEntries: index.entries.filter((candidate) => isDescendantPath(candidate.path, result.path))
       };
     })
     .filter(Boolean);
@@ -166,7 +167,7 @@ function inputValue(entry, index) {
     value: blockScalar?.content ?? String(parseSimpleLiteral(entry.source).value ?? ""),
     collectionItems: entry.collectionItems ?? null,
     blockScalar,
-    descendants: index.entries.filter((candidate) => startsWith(candidate.path, entry.path))
+    descendants: index.entries.filter((candidate) => isDescendantPath(candidate.path, entry.path))
   };
 }
 
@@ -349,16 +350,4 @@ function expandedCollections(index, definitions) {
   }
 
   return replacements;
-}
-
-function indexFromEntries(entries) {
-  return { entries, byPath: new Map(entries.map((entry) => [pathKey(entry.path), entry])) };
-}
-
-function startsWith(path, prefix) {
-  return path.length > prefix.length && prefix.every((segment, index) => path[index] === segment);
-}
-
-function startsWithOrEqual(path, prefix) {
-  return path.length >= prefix.length && prefix.every((segment, index) => path[index] === segment);
 }

@@ -4,6 +4,7 @@ import {
   parseFunctionCall,
   parseImportedAnchor
 } from "./kingdoms-yaml.js";
+import { directChildren, hasPathPrefix, samePath } from "./yaml-path.js";
 import { parseSimpleLiteral, pathKey, reusableValueShape } from "./yaml-source.js";
 import { resolveImportPath, workspaceRelationships } from "./workspace-dependencies.js";
 
@@ -159,7 +160,7 @@ function functionDefinitions(index) {
       entry,
       parameters: (args?.collectionItems ?? []).map((item) => String(parseSimpleLiteral(item.source).value ?? "")),
       result,
-      resultEntries: index.entries.filter((candidate) => startsWith(candidate.path, result.path)),
+      resultEntries: index.entries.filter((candidate) => hasPathPrefix(candidate.path, result.path)),
       calls: []
     }];
   });
@@ -194,7 +195,7 @@ function modulePresentation(index, consumers) {
     const typeEntry = entry.container ? index.byPath.get(pathKey([...entry.path, "type"])) : entry;
     const defaultEntry = entry.container ? index.byPath.get(pathKey([...entry.path, "default"])) : null;
     const usages = index.entries.filter((candidate) =>
-      !startsWith(candidate.path, ["(module)"])
+      !hasPathPrefix(candidate.path, ["(module)"])
         && (candidate.key.includes(entry.key)
           || candidate.source.includes(entry.key)
           || candidate.collectionItems?.some((item) => item.source.includes(entry.key)))
@@ -308,23 +309,9 @@ function templateUsage(index, module, entry, imports) {
   };
 }
 
-function directChildren(index, parentPath) {
-  return index.entries.filter((entry) =>
-    entry.path.length === parentPath.length + 1 && startsWith(entry.path, parentPath)
-  );
-}
-
 function parameterLabel(value) {
   return String(value ?? "")
     .replace(/^<|>$/g, "")
     .replaceAll(/[-_]+/g, " ")
     .replace(/\b\w/g, (letter) => letter.toLocaleUpperCase("en-US"));
-}
-
-function startsWith(path, prefix) {
-  return path.length >= prefix.length && prefix.every((segment, index) => path[index] === segment);
-}
-
-function samePath(left, right) {
-  return left.length === right.length && left.every((segment, index) => segment === right[index]);
 }

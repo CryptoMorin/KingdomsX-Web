@@ -466,6 +466,7 @@ const structuralCatalogBySchema = new Map([
   ["addons/outposts", [applyOutpostDataStructures]]
 ]);
 
+// Layer richer KingdomsX input types over generated schemas so snapshots remain reproducible from Java sources
 export function applySchemaOverrides(root, schemaId = "") {
   if (!root || typeof root !== "object") {
     return root;
@@ -3060,6 +3061,7 @@ function enrichFieldType(existing, template) {
     existing.typeName = template.typeName;
   }
 
+  // Promote narrower Java-inferred field types when the plugin accepts a full object or union at runtime
   if (template.kind === "object" && existing.kind !== "object") {
     for (const key of Object.keys(existing)) {
       delete existing[key];

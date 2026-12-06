@@ -1,5 +1,6 @@
 import { parseAnchoredValue } from "./kingdoms-yaml.js";
 import { resolveMessageMacros } from "./message-macros.js";
+import { hasPathPrefix } from "./yaml-path.js";
 import { parseSimpleLiteral, pathKey } from "./yaml-source.js";
 
 const RUNTIME_PLACEHOLDER = /%[^%\r\n]+%/;
@@ -18,7 +19,7 @@ export function buildingHologramPreview(index, level, {
   const holograms = index?.entries?.filter((entry) =>
     entry.container
       && entry.path.length === statePath.length + 1
-      && startsWith(entry.path, statePath)
+      && hasPathPrefix(entry.path, statePath)
   ) ?? [];
 
   return holograms.flatMap((entry) => {
@@ -215,10 +216,6 @@ function romanNumeral(value) {
   }
 
   return output;
-}
-
-function startsWith(path, prefix) {
-  return prefix.every((segment, index) => path[index] === segment);
 }
 
 function validVector(value) {

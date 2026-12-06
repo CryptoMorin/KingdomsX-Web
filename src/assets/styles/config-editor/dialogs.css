@@ -1,0 +1,511 @@
+.editor-rich-dialog {
+  width: min(74rem, calc(100vw - 2rem));
+  height: min(50rem, calc(100dvh - 2rem));
+}
+
+.editor-dialog--scrollable[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.editor-rich-dialog-body {
+  background: rgba(2, 7, 11, 0.525);
+}
+
+.editor-rich-dialog-layout {
+  grid-template-columns: minmax(24rem, 3fr) minmax(20rem, 2fr);
+  align-items: start;
+}
+
+.editor-rich-dialog-primary {
+  position: sticky;
+  top: 0;
+}
+
+.editor-rich-dialog-primary > textarea {
+  min-height: min(32rem, 54vh);
+  resize: none;
+}
+
+.editor-rich-dialog-primary--message > textarea {
+  min-height: min(23rem, 40vh);
+}
+
+.editor-message-assist-context:not([hidden]) {
+  padding-bottom: 0.85rem;
+  border-bottom: 0.0625rem solid var(--editor-panel-border);
+}
+
+.editor-message-assist-formatting {
+  padding-top: 0.15rem;
+}
+
+.editor-message-colors {
+  grid-template-columns: repeat(8, minmax(2.15rem, 1fr));
+}
+
+.editor-message-color {
+  min-height: 2rem;
+  padding: 0.25rem;
+  border: 0.0625rem solid rgba(255, 255, 255, 0.2);
+  border-radius: 0.4rem;
+  background: var(--message-color);
+  color: #fff;
+  font-family: var(--editor-mono);
+  font-size: 0.62rem;
+  font-weight: 800;
+  text-shadow: 0 0.0625rem 0.15rem #000, 0 0 0.2rem #000;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.editor-message-color:hover,
+.editor-message-color:focus-visible {
+  transform: translateY(-0.0625rem);
+  border-color: var(--amber);
+  outline: none;
+  box-shadow: 0 0 0 0.13rem var(--amber-tint-15);
+}
+
+.editor-message-custom-color {
+  min-height: 2.65rem;
+  padding: 0.4rem;
+  border: 0.0625rem solid var(--editor-panel-border);
+  border-radius: 0.55rem;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.editor-message-custom-color-picker {
+  width: 2.5rem;
+  height: 1.85rem;
+  padding: 0.12rem;
+  border: 0.0625rem solid rgba(255, 255, 255, 0.175);
+  border-radius: 0.35rem;
+  background: transparent;
+  cursor: pointer;
+}
+
+.editor-message-custom-color-code {
+  color: var(--text);
+  font-size: 0.68rem;
+}
+
+.editor-rich-dialog .editor-message-preview,
+.editor-rich-dialog .editor-expression-sample {
+  max-width: none;
+}
+
+.editor-rich-dialog .editor-message-preview-body {
+  max-height: none;
+  overflow: visible;
+}
+
+.editor-rich-dialog .editor-expression-assist,
+.editor-rich-dialog .editor-message-assist {
+  padding: 1rem;
+}
+
+.editor-rich-dialog .editor-expression-assist-drawer,
+.editor-rich-dialog .editor-expression-sample {
+  border-radius: var(--editor-button-radius);
+}
+
+.editor-dialog {
+  --editor-button-radius: var(--kingdomsx-radius-control);
+  --editor-panel-border: var(--kingdomsx-line);
+  --editor-mono: var(--kingdomsx-font-mono);
+  --editor-value-font: var(--editor-mono);
+  width: min(56rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+}
+
+.editor-dialog::backdrop {
+  background: var(--site-modal-backdrop);
+  backdrop-filter: blur(0.35rem);
+}
+
+.editor-dialog-header p,
+.editor-dialog-hint {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.editor-settings-dialog {
+  width: min(46rem, calc(100vw - 2rem));
+}
+
+.editor-confirmation-message {
+  color: var(--muted);
+  line-height: 1.65;
+  white-space: pre-line;
+}
+
+.editor-save-overlay {
+  inset: 0;
+  z-index: 1090;
+  place-items: center;
+  padding: 1rem;
+  background: var(--site-modal-backdrop);
+  backdrop-filter: blur(0.35rem);
+}
+
+.editor-save-overlay[hidden] {
+  display: none !important;
+}
+
+.editor-save-progress {
+  width: min(32rem, 100%);
+  border-color: var(--site-modal-border);
+  box-shadow: var(--site-modal-shadow);
+}
+
+.editor-save-progress:focus {
+  outline: none;
+}
+
+.editor-save-progress p,
+.editor-save-progress small {
+  color: var(--muted);
+}
+
+.editor-save-spinner {
+  width: 3rem;
+  height: 3rem;
+  place-items: center;
+  border: 0.0625rem solid rgba(251, 176, 59, 0.3);
+  border-radius: 0.5rem;
+  background: var(--amber-tint-10);
+  color: var(--amber);
+  font-size: 1.2rem;
+}
+
+.editor-settings-dialog > form {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: calc(100dvh - 2rem);
+}
+
+.editor-settings-body {
+  min-height: 0;
+  max-height: 38rem;
+  overflow-y: auto;
+}
+
+.editor-settings-legend {
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 750;
+}
+
+.editor-settings-options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.editor-settings-option {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.75rem;
+  border: 0.0625rem solid var(--editor-panel-border);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+}
+
+.editor-settings-option:hover,
+.editor-settings-option:focus-within,
+.editor-settings-option:has(input:checked) {
+  border-color: rgba(251, 176, 59, 0.55);
+  background: var(--amber-tint-075);
+}
+
+.editor-settings-option:focus-within {
+  box-shadow: 0 0 0 0.2rem rgba(251, 176, 59, 0.125);
+}
+
+.editor-settings-option .form-check-input {
+  margin-top: 0.15rem;
+}
+
+.editor-settings-option .form-check-input:focus {
+  box-shadow: none;
+}
+
+.editor-settings-font-sample {
+  padding: 0.55rem 0.65rem;
+  border: 0.0625rem solid rgba(115, 144, 169, 0.2);
+  border-radius: 0.4rem;
+  background: rgba(2, 8, 13, 0.65);
+  color: #f2d9ae;
+  font-size: 1rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.editor-settings-font-sample--console {
+  font-family: var(--editor-mono);
+}
+
+.editor-settings-font-sample--minecraft {
+  font-family: var(--font-minecraft-ui), var(--editor-mono);
+  font-size: 0.875rem;
+}
+
+html[data-editor-reduce-motion="true"] :is(.config-editor, .editor-dialog),
+html[data-editor-reduce-motion="true"] :is(.config-editor, .editor-dialog)::before,
+html[data-editor-reduce-motion="true"] :is(.config-editor, .editor-dialog)::after,
+html[data-editor-reduce-motion="true"] :is(.config-editor, .editor-dialog) *,
+html[data-editor-reduce-motion="true"] :is(.config-editor, .editor-dialog) *::before,
+html[data-editor-reduce-motion="true"] :is(.config-editor, .editor-dialog) *::after {
+  scroll-behavior: auto !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+.editor-preview-dialog {
+  height: min(48rem, calc(100dvh - 2rem));
+}
+
+.editor-preview-dialog:has(.editor-review-empty:not([hidden])):not(:has(.editor-review-source[open])) {
+  height: min(23rem, calc(100dvh - 2rem));
+}
+
+.editor-source-workspace-form {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.editor-source-workspace-header {
+  border-bottom: 0.0625rem solid var(--editor-panel-border);
+  background: var(--editor-surface);
+}
+
+.editor-source-workspace-header h1 {
+  color: var(--text);
+  font-family: var(--display-font-family);
+  font-size: 1.35rem;
+}
+
+.editor-source-workspace-header p {
+  max-width: 46rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.editor-source-workspace-body {
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding-top: 1rem;
+  background: rgba(2, 7, 11, 0.675);
+}
+
+.editor-source-code {
+  border: 0.0625rem solid rgba(115, 144, 169, 0.3);
+  border-radius: 0.5rem;
+  background: #050b11;
+}
+
+.editor-source-code:focus-within {
+  border-color: rgba(251, 176, 59, 0.475);
+  box-shadow: 0 0 0 0.2rem var(--amber-tint-075);
+}
+
+.editor-source-workspace-footer {
+  border-top: 0.0625rem solid var(--editor-panel-border);
+  background: rgba(7, 16, 25, 0.925);
+  box-shadow: 0 -0.75rem 2rem rgba(0, 0, 0, 0.15);
+}
+
+.editor-source-workspace-footer [data-source-status].has-changes {
+  color: var(--amber);
+}
+
+.editor-preview-code {
+  height: min(32rem, 55vh);
+  min-height: 18rem;
+}
+
+.editor-review h3 {
+  color: var(--text);
+  font-size: 0.88rem;
+}
+
+.editor-review-empty,
+.editor-review-change p {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.editor-review-change-kind {
+  border-color: transparent;
+  color: var(--info-text);
+  background: rgba(88, 199, 243, 0.1);
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.editor-review-warnings {
+  border: 0.0625rem solid color-mix(in srgb, var(--warning) 25%, transparent);
+  color: var(--warning-text);
+  background: color-mix(in srgb, var(--warning) 7.5%, transparent);
+  font-size: 0.67rem;
+}
+
+.editor-review-warnings li:first-child {
+  margin-top: 0.5rem;
+}
+
+.editor-review-source summary {
+  color: var(--info-text);
+  cursor: pointer;
+  font-size: 0.72rem;
+}
+
+.editor-dialog--form {
+  width: min(34rem, calc(100vw - 2rem));
+}
+
+.editor-corner-stack {
+  z-index: 1090;
+  right: 0;
+  bottom: 0;
+  width: min(100%, 26rem);
+  padding: 1rem;
+  pointer-events: none;
+}
+
+.editor-form-empty {
+  color: var(--muted);
+}
+
+html[data-editor-text-size="large"] .config-editor :is(
+  .editor-item-title,
+  .editor-file-folder,
+  .editor-workspace-file,
+  .editor-section,
+  .editor-search input,
+  .editor-search-select-name,
+  .editor-switch-state,
+  .editor-reusable-name
+) {
+  font-size: 0.92rem;
+}
+
+html[data-editor-text-size="large"] :is(.config-editor, .editor-dialog) :is(
+  .editor-change-status,
+  .editor-file-card-meta,
+  .editor-compact-search,
+  .editor-sections-empty,
+  .editor-section-header p,
+  .editor-section-description,
+  .editor-preview-copy,
+  .editor-mapping-add-help,
+  .editor-group-key,
+  .editor-setting-key,
+  .editor-section-key,
+  .editor-group-help,
+  .editor-setting-help,
+  .editor-more-actions-title,
+  .editor-small-heading,
+  .editor-review-empty,
+  .editor-review-change p,
+  .editor-review-source summary,
+  .editor-source-workspace-header p,
+  .editor-dialog-hint,
+  .editor-dialog-header p
+) {
+  font-size: 0.82rem;
+}
+
+html[data-editor-text-size="large"] :is(.config-editor, .editor-dialog) :is(
+  .editor-file-browser-count,
+  .editor-sidebar-badge,
+  .editor-addon-pill,
+  .editor-badge,
+  .editor-setting-default,
+  .editor-control-hint,
+  .editor-more-actions-help,
+  .editor-search-select-identifier,
+  .editor-search-select-footer,
+  .editor-search-select-empty,
+  .editor-review-change-kind,
+  .editor-review-warnings,
+  .editor-rich-value-action,
+  .editor-skull-texture-preview-origin
+) {
+  font-size: 0.75rem;
+}
+
+html[data-editor-text-size="large"] :is(.config-editor, .editor-dialog) :is(
+  .editor-settings-legend,
+  .editor-subfield-label,
+  .editor-floating > label
+) {
+  font-size: 0.98rem;
+}
+
+html[data-editor-text-size="large"] .editor-dialog .editor-settings-option strong {
+  font-size: 1.08rem;
+}
+
+/* The Minecraft font is around ~15% wider than the console font at the same size */
+html[data-editor-input-font="minecraft"] :is(.config-editor, .editor-dialog) :is(
+  textarea.editor-input,
+  input.editor-input:not([type]),
+  input.editor-input:is([type="text"], [type="search"], [type="url"], [type="email"]),
+  select.editor-input,
+  .editor-search-select-value-preview
+) {
+  font-size: 0.75rem;
+}
+
+html[data-editor-input-font="minecraft"] :is(.config-editor, .editor-dialog) :is(
+  textarea.editor-input:is(
+    .editor-input--expression,
+    .editor-input--custom,
+    .editor-input--message,
+    .editor-input--code
+  ),
+  .editor-key-input,
+  .editor-rich-value-expression:not(.editor-rich-value-expression--condition)
+) {
+  font-size: 0.675rem;
+}
+
+html[data-editor-input-font="minecraft"] :is(.config-editor, .editor-dialog) .editor-message-preview-body {
+  font-size: 0.625rem;
+}
+
+html[data-editor-input-font="minecraft"][data-editor-text-size="large"] :is(.config-editor, .editor-dialog) :is(
+  textarea.editor-input,
+  input.editor-input:not([type]),
+  input.editor-input:is([type="text"], [type="search"], [type="url"], [type="email"]),
+  select.editor-input,
+  .editor-key-input,
+  .editor-search-select-value-preview
+) {
+  font-size: 0.875rem;
+}
+
+.editor-chip-button {
+  color: var(--muted);
+  transition: color 180ms ease, border-color 180ms ease, background 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.editor-chip-button:hover,
+.editor-chip-button:focus-visible {
+  transform: translateY(-0.0625rem);
+  border-color: var(--amber);
+  background: rgba(28, 44, 60, 0.9);
+  color: var(--text);
+}
+
+.editor-chip-button.is-active,
+.editor-chip-button[aria-pressed="true"] {
+  border-color: rgba(251, 176, 59, 0.45);
+  background: rgba(251, 176, 59, 0.125);
+  color: var(--text);
+}
+
+.editor-is-busy {
+  cursor: progress;
+}

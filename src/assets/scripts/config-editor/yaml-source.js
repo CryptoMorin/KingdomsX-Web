@@ -9,10 +9,12 @@ import {
   parseBlockScalar
 } from "./kingdoms-yaml.js";
 import { MESSAGE_TITLE_STARTER_FIELDS } from "./message-entry.js";
+import { escapeRegExp, pathKey, samePath } from "./yaml-path.js";
+
+export { pathKey };
 
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
 const UTF8_ENCODER = new TextEncoder();
-const PATH_SEPARATOR = "\u0000";
 const ANCHOR_CHANGE_PREFIX = "anchor:";
 const ANNOTATION_CHANGE_PREFIX = "annotation:";
 const INHERITANCE_POLICY_BY_ID = new Map(INHERITANCE_POLICIES.map((policy) => [policy.id, policy]));
@@ -47,6 +49,7 @@ export function createSourceDocument(name, bytes) {
     };
   }
 
+  // Preserve byte-level BOM and line-ending style rather than normalizing on export
   const lineEndings = detectLineEndings(text);
   const warnings = [];
 
@@ -406,6 +409,7 @@ export function replaceDocumentValue(document, path, replacement) {
     throw new Error("Edit this value using the field shown for this setting.");
   }
 
+  // Splice spans in place instead of re-serializing so comments, anchors and whitespace stay intact
   const previousSource = document.currentText.slice(entry.valueFrom, entry.valueTo);
   const nextText = `${document.currentText.slice(0, entry.valueFrom)}${replacement}${document.currentText.slice(entry.valueTo)}`;
   document.currentText = nextText;
@@ -437,6 +441,7 @@ export function replaceDocumentLiteral(document, path, replacement) {
 
   const previousSource = document.currentText.slice(entry.valueFrom, entry.valueTo);
   const nextText = `${document.currentText.slice(0, entry.valueFrom)}${replacement}${document.currentText.slice(entry.valueTo)}`;
+  // Replacing a parent literal discards tracked edits under its former child paths
   const originalEntry = indexYamlSource(document.originalText).byPath.get(pathKey(path));
   clearDescendantChanges(document, path);
   document.currentText = nextText;
@@ -1542,10 +1547,6 @@ function startsOnNextLine(value) {
   return value.startsWith("\n") || value.startsWith("\r");
 }
 
-function escapeRegExp(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 function restoreDocumentSnapshot(document, text, changes) {
   document.currentText = text;
   document.index = indexYamlSource(text);
@@ -1581,6 +1582,7 @@ function removableAnchorReferences(document, definition, name) {
     throw new Error("The shared value name could not be located safely.");
   }
 
+  // Only bind aliases whose nearest preceding anchor with this name matches the definition being removed
   const references = tokens.filter((token) => {
     if (token.kind !== "alias" || token.name !== name || token.from < definitionToken.to) {
       return false;
@@ -2115,14 +2117,6 @@ function restoreOriginalAnnotationBlock(document, path) {
 
 function sameStringSet(left, right) {
   return left.size === right.size && [...left].every((value) => right.has(value));
-}
-
-function samePath(left, right) {
-  return left.length === right.length && left.every((segment, index) => segment === right[index]);
-}
-
-export function pathKey(path) {
-  return path.join(PATH_SEPARATOR);
 }
 
 function splitLines(text) {

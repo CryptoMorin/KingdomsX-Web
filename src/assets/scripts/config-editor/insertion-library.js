@@ -1,3 +1,5 @@
+import { element } from "./dom.js";
+
 const RESULT_LIMIT = 80;
 
 export function insertionLibrary({
@@ -102,18 +104,4 @@ export function insertionLibrary({
   });
 
   return details;
-}
-
-function element(tagName, className = "", text = "") {
-  const node = document.createElement(tagName);
-
-  if (className) {
-    node.className = className;
-  }
-
-  if (text) {
-    node.textContent = text;
-  }
-
-  return node;
 }

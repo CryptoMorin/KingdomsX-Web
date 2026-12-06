@@ -3,6 +3,7 @@ import {
   DOCUMENTED_PLACEHOLDER_GROUPS,
   PLACEHOLDER_MODIFIERS
 } from "./language-catalog.js";
+import { element } from "./dom.js";
 import { insertionLibrary } from "./insertion-library.js";
 import { resolveMessageMacros } from "./message-macros.js";
 import { editorPrefersReducedMotion } from "./editor-settings.js";
@@ -223,7 +224,7 @@ export function messagePreviewElement(source, {
     return colorValuePreviewElement(standaloneColor, { showHeading });
   }
 
-  const body = element("div", `editor-message-preview-body${compact ? " overflow-auto" : ""}`);
+  const body = element("div", `editor-message-preview-body${compact ? " editor-message-preview-body--compact" : ""}`);
   renderLines(body, parsed.lines, parsed.conditionalLineGroups, { interactive });
 
   if (showHeading) {
@@ -1152,20 +1153,4 @@ function actionLabel(action) {
   }
 
   return "Run command";
-}
-
-function element(tagName, className = "", text = "") {
-  const node = document.createElement(tagName);
-
-  if (className) {
-    node.className = className;
-  }
-
-  if (Array.isArray(text)) {
-    node.append(...text);
-  } else if (text) {
-    node.textContent = text;
-  }
-
-  return node;
 }

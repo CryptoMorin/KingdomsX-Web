@@ -77,7 +77,8 @@ import {
   mappingKeyLabel
 } from "./mapping-key-control.js";
 import { mappingCreationSpec } from "./mapping-creation.js";
-import { findOptionTarget, optionPathMarker } from "./navigation.js";
+import { findOptionTarget, optionPathMarker, samePath } from "./yaml-path.js";
+import { actionButton as button, element, nextControlId, selectOption } from "./dom.js";
 import {
   createEditorContentNavigation,
   createEditorContentTransition
@@ -91,10 +92,9 @@ import { semanticWarnings } from "./semantic-validation.js";
 import { changedSourceLineNumbers, describeChanges } from "./change-review.js";
 import { fileSessionHasChanges } from "./file-session.js";
 import { appendDescriptionText } from "./description-links.js";
-import { workspaceRelationships } from "./workspace-dependencies.js";
+import { miscUpgradeIds, workspaceRelationships } from "./workspace-dependencies.js";
 import { buildTemplatePresentation } from "./template-presentation.js";
 import { messageMacroContext, undefinedMessageMacroWarnings } from "./message-macros.js";
-import { miscUpgradeIds } from "./misc-upgrade-options.js";
 import { MESSAGE_TITLE_STARTER_FIELDS } from "./message-entry.js";
 import {
   applyEditorSettings,
@@ -105,6 +105,20 @@ import {
   saveEditorSettings
 } from "./editor-settings.js";
 import { showSiteToast } from "../site-toast.js";
+import {
+  addonPill,
+  announceEditorToast,
+  appendSemanticBadges,
+  createWorkspaceState,
+  dangerButton,
+  displaySettingPath,
+  headerIconButton,
+  inheritancePolicyText,
+  pluralize,
+  queryWorkspaceElements,
+  sidebarChangeBadge,
+  undoButton
+} from "./workspace-dom.js";
 import {
   createVisualHistory,
   ensureVisualHistory,
@@ -153,245 +167,13 @@ import {
 
 import { KINGDOM_COMMANDS } from "./editor-values.js";
 
-let labeledControlId = 0;
 let guiRenderSequence = 0;
 const GUI_CONDITION_PREVIEW_INTERVAL = 3500;
 const REMOTE_DRAFT_SAVE_DELAY_MS = 500;
 const SESSION_EXPIRY_WARNINGS = [10, 5, 1];
 
-const elements = {
-  shell: document.querySelector("[data-editor-shell]"),
-  header: document.querySelector(".editor-header"),
-  empty: document.querySelector("[data-editor-empty]"),
-  workspace: document.querySelector("[data-editor-workspace]"),
-  sessionTimes: document.querySelectorAll("[data-editor-session-time]"),
-  expiredDialog: document.querySelector("[data-editor-session-expired-dialog]"),
-  saveActions: document.querySelector("[data-editor-save-actions]"),
-  primarySaveButton: document.querySelector("[data-editor-primary-action]"),
-  saveMenuToggle: document.querySelector("[data-editor-save-menu-toggle]"),
-  recoveryButtons: document.querySelectorAll("[data-download-recovery]"),
-  navigation: document.querySelector("[data-editor-navigation]"),
-  headerNavigation: document.querySelector("[data-editor-header-navigation]"),
-  controls: document.querySelector("[data-editor-controls]"),
-  headerControls: document.querySelector("[data-editor-header-controls]"),
-  headerActions: document.querySelector(".editor-header-actions"),
-  sidebarControls: document.querySelector("[data-editor-sidebar-controls]"),
-  navigationToggle: document.querySelector("[data-toggle-editor-navigation]"),
-  navigationClose: document.querySelector("[data-close-editor-navigation]"),
-  navigationBackdrop: document.querySelector("[data-editor-navigation-backdrop]"),
-  navigationTabs: document.querySelector("[data-editor-navigation-tabs]"),
-  navigationTabButtons: document.querySelectorAll("[data-editor-navigation-tab]"),
-  sidebar: document.querySelector("[data-editor-sidebar]"),
-  visualWorkspace: document.querySelector("[data-visual-workspace]"),
-  sourceWorkspace: document.querySelector("[data-source-workspace]"),
-  editorModeSwitch: document.querySelector("[data-editor-mode-switch]"),
-  editorModeButtons: document.querySelectorAll("[data-editor-mode]"),
-  fileInput: document.querySelector("[data-file-input]"),
-  schematicFileInput: document.querySelector("[data-schematic-file-input]"),
-  fileName: document.querySelector("[data-current-file]"),
-  fileMeta: document.querySelector("[data-current-file-meta]"),
-  workspaceName: document.querySelector("[data-workspace-name]"),
-  workspaceMeta: document.querySelector("[data-workspace-meta]"),
-  changeFileSingle: document.querySelector("[data-change-file-single]"),
-  workspaceFilesPanel: document.querySelector("[data-workspace-files-panel]"),
-  filesResizer: document.querySelector('[data-sidebar-resizer="files"]'),
-  sectionsResizer: document.querySelector('[data-sidebar-resizer="sections"]'),
-  workspaceFilesCount: document.querySelector("[data-workspace-files-count]"),
-  workspaceFileSearch: document.querySelector("[data-workspace-file-search]"),
-  workspaceFiles: document.querySelector("[data-workspace-files]"),
-  search: document.querySelector("[data-setting-search]"),
-  clearSearch: document.querySelector("[data-clear-search]"),
-  tools: document.querySelector("[data-editor-tools]"),
-  desktopGroupSticky: document.querySelector("[data-editor-desktop-group-sticky]"),
-  mobileGroupSticky: document.querySelector("[data-editor-mobile-group-sticky]"),
-  mobileGroupDetails: document.querySelector("[data-editor-mobile-group-details]"),
-  mobileGroupContext: document.querySelector("[data-editor-mobile-group-context]"),
-  mobileGroupTitle: document.querySelector("[data-editor-mobile-group-title]"),
-  mobileGroupKey: document.querySelector("[data-editor-mobile-group-key]"),
-  mobileGroupAncestors: document.querySelector("[data-editor-mobile-group-ancestors]"),
-  mobileGroupPin: document.querySelector("[data-editor-mobile-group-pin]"),
-  viewModes: document.querySelectorAll("[data-view-mode]"),
-  viewResults: document.querySelector("[data-view-results]"),
-  collapseGroups: document.querySelector("[data-collapse-groups]"),
-  expandGroups: document.querySelector("[data-expand-groups]"),
-  guiPreview: document.querySelector("[data-gui-preview]"),
-  guiPreviewHelp: document.querySelector("[data-gui-preview-help]"),
-  guiPreviewMeta: document.querySelector("[data-gui-preview-meta]"),
-  guiPreviewWorkspace: document.querySelector("[data-gui-preview-workspace]"),
-  guiPreviewLauncher: document.querySelector("[data-gui-preview-launcher]"),
-  guiPreviewBackdrop: document.querySelector("[data-gui-preview-backdrop]"),
-  guiPreviewClose: document.querySelector("[data-close-gui-preview]"),
-  guiSlotPane: document.querySelector("[data-gui-slot-pane]"),
-  outpostPageActions: document.querySelector("[data-outpost-page-actions]"),
-  addOutpostPage: document.querySelector("[data-add-outpost-page]"),
-  deleteOutpostPage: document.querySelector("[data-delete-outpost-page]"),
-  guiPreviewNotice: document.querySelector("[data-gui-preview-notice]"),
-  guiPreviewGrid: document.querySelector("[data-gui-preview-grid]"),
-  guiPreviewUnplaced: document.querySelector("[data-gui-preview-unplaced]"),
-  guiPreviewUnplacedList: document.querySelector("[data-gui-preview-unplaced-list]"),
-  guiPreviewUnplacedSearch: document.querySelector("[data-gui-preview-unplaced-search]"),
-  guiPreviewUnplacedToggle: document.querySelector("[data-gui-preview-unplaced-toggle]"),
-  guiPreviewUnplacedToggleIcon: document.querySelector("[data-gui-preview-unplaced-toggle-icon]"),
-  guiPreviewUnplacedToggleLabel: document.querySelector("[data-gui-preview-unplaced-toggle-label]"),
-  guiPreviewStates: document.querySelector("[data-gui-preview-states]"),
-  guiPreviewStatesList: document.querySelector("[data-gui-preview-states-list]"),
-  guiPreviewStatesToggle: document.querySelector("[data-gui-preview-states-toggle]"),
-  guiPreviewStatesToggleIcon: document.querySelector("[data-gui-preview-states-toggle-icon]"),
-  guiPreviewStatesToggleLabel: document.querySelector("[data-gui-preview-states-toggle-label]"),
-  schematicPreview: document.querySelector("[data-schematic-preview]"),
-  schematicPreviewTitle: document.querySelector("[data-schematic-preview-title]"),
-  schematicPreviewHelp: document.querySelector("[data-schematic-preview-help]"),
-  schematicPreviewSource: document.querySelector("[data-schematic-preview-source]"),
-  schematicPreviewMeta: document.querySelector("[data-schematic-preview-meta]"),
-  schematicPreviewLevels: document.querySelector("[data-schematic-preview-levels]"),
-  schematicPreviewCanvas: document.querySelector("[data-schematic-preview-canvas]"),
-  schematicPreviewStatus: document.querySelector("[data-schematic-preview-status]"),
-  schematicPreviewNotice: document.querySelector("[data-schematic-preview-notice]"),
-  schematicPreviewViewport: document.querySelector("[data-schematic-preview-viewport]"),
-  addSchematic: document.querySelector("[data-add-schematic]"),
-  replaceSchematic: document.querySelector("[data-replace-schematic]"),
-  removeSchematic: document.querySelector("[data-remove-schematic]"),
-  addSchematicDialog: document.querySelector("[data-add-schematic-dialog]"),
-  addSchematicForm: document.querySelector("[data-add-schematic-form]"),
-  addSchematicLevel: document.querySelector("[data-add-schematic-level]"),
-  addSchematicFile: document.querySelector("[data-add-schematic-file]"),
-  addSchematicDescription: document.querySelector("[data-add-schematic-description]"),
-  addSchematicHint: document.querySelector("[data-add-schematic-hint]"),
-  addSchematicPath: document.querySelector("[data-add-schematic-path]"),
-  addSchematicCloseButtons: document.querySelectorAll("[data-close-add-schematic]"),
-  sectionList: document.querySelector("[data-editor-sections]"),
-  sectionTitle: document.querySelector("[data-current-section]"),
-  sectionKey: document.querySelector("[data-section-key]"),
-  sectionSummary: document.querySelector("[data-section-summary]"),
-  sectionDescription: document.querySelector("[data-section-description]"),
-  sectionActions: document.querySelector("[data-section-actions]"),
-  scroll: document.querySelector("[data-editor-scroll]"),
-  fileContent: document.querySelector("[data-editor-file-content]"),
-  sectionContent: document.querySelector("[data-editor-section-content]"),
-  form: document.querySelector("[data-editor-form]"),
-  formEmpty: document.querySelector("[data-form-empty]"),
-  warnings: document.querySelector("[data-editor-warnings]"),
-  loadedActions: document.querySelectorAll("[data-loaded-action]"),
-  saveButtons: document.querySelectorAll("[data-save-workspace]"),
-  originalDownloadLabels: document.querySelectorAll("[data-original-download-label]"),
-  originalDownloadButtons: document.querySelectorAll("[data-download-original]"),
-  reviewEyebrow: document.querySelector("[data-review-eyebrow]"),
-  reviewWarningHeading: document.querySelector("[data-review-warning-heading]"),
-  changeStatus: document.querySelector("[data-change-status]"),
-  settingsOpen: document.querySelector("[data-open-editor-settings]"),
-  settingsDialog: document.querySelector("[data-editor-settings-dialog]"),
-  settingsForm: document.querySelector("[data-editor-settings-form]"),
-  settingsFontOptions: document.querySelectorAll("[data-editor-settings-font]"),
-  settingsTextSizeOptions: document.querySelectorAll("[data-editor-settings-text-size]"),
-  settingsReduceMotion: document.querySelector("[data-editor-settings-reduce-motion]"),
-  settingsCloseButtons: document.querySelectorAll("[data-close-editor-settings]"),
-  settingsReset: document.querySelector("[data-reset-editor-settings]"),
-  previewDialog: document.querySelector("[data-preview-dialog]"),
-  previewName: document.querySelector("[data-preview-name]"),
-  previewSource: document.querySelector("[data-preview-source-host]"),
-  previewSourceDetails: document.querySelector("[data-preview-source-details]"),
-  previewChanges: document.querySelector("[data-preview-changes]"),
-  previewChangesEmpty: document.querySelector("[data-preview-changes-empty]"),
-  previewWarningsPanel: document.querySelector("[data-preview-warnings-panel]"),
-  previewWarnings: document.querySelector("[data-preview-warnings]"),
-  previewFileField: document.querySelector("[data-preview-file-field]"),
-  previewFile: document.querySelector("[data-preview-file]"),
-  sourceForm: document.querySelector("[data-source-form]"),
-  sourceFile: document.querySelector("[data-source-file]"),
-  sourceEditor: document.querySelector("[data-source-editor]"),
-  sourceUndo: document.querySelector("[data-source-undo]"),
-  sourceRedo: document.querySelector("[data-source-redo]"),
-  sourceWarnings: document.querySelector("[data-source-warnings]"),
-  sourceWarningList: document.querySelector("[data-source-warning-list]"),
-  sourceStatus: document.querySelector("[data-source-status]"),
-  mappingDialog: document.querySelector("[data-mapping-dialog]"),
-  mappingForm: document.querySelector("[data-mapping-form]"),
-  mappingParent: document.querySelector("[data-mapping-parent]"),
-  mappingDescription: document.querySelector("[data-mapping-description]"),
-  mappingDescriptionCopy: document.querySelector("[data-mapping-description-copy]"),
-  mappingEyebrow: document.querySelector("[data-mapping-eyebrow]"),
-  mappingKey: document.querySelector("[data-mapping-key]"),
-  mappingKeyLabel: document.querySelector("[data-mapping-key-label]"),
-  mappingTitle: document.querySelector("[data-mapping-title]"),
-  mappingTemplateField: document.querySelector("[data-mapping-template-field]"),
-  mappingTemplate: document.querySelector("[data-mapping-template]"),
-  mappingShapeField: document.querySelector("[data-mapping-shape-field]"),
-  mappingShape: document.querySelector("[data-mapping-shape]"),
-  mappingHint: document.querySelector("[data-mapping-hint]"),
-  mappingSubmit: document.querySelector("[data-mapping-submit]"),
-  anchorDialog: document.querySelector("[data-anchor-dialog]"),
-  anchorForm: document.querySelector("[data-anchor-form]"),
-  anchorEyebrow: document.querySelector("[data-anchor-eyebrow]"),
-  anchorHeadingPrefix: document.querySelector("[data-anchor-heading-prefix]"),
-  anchorHeadingSuffix: document.querySelector("[data-anchor-heading-suffix]"),
-  anchorTarget: document.querySelector("[data-anchor-target]"),
-  anchorDescription: document.querySelector("[data-anchor-description]"),
-  anchorNameLabel: document.querySelector("[data-anchor-name-label]"),
-  anchorNameHint: document.querySelector("[data-anchor-name-hint]"),
-  anchorName: document.querySelector("[data-anchor-name]"),
-  anchorCloseButtons: document.querySelectorAll("[data-close-anchor]"),
-  anchorCloseLabels: document.querySelectorAll("[data-anchor-close-label]"),
-  anchorSubmitLabel: document.querySelector("[data-anchor-submit-label]"),
-  useSavedDialog: document.querySelector("[data-use-saved-dialog]"),
-  useSavedForm: document.querySelector("[data-use-saved-form]"),
-  useSavedTarget: document.querySelector("[data-use-saved-target]"),
-  useSavedName: document.querySelector("[data-use-saved-name]"),
-  useSavedCloseButtons: document.querySelectorAll("[data-close-use-saved]"),
-  annotationDialog: document.querySelector("[data-annotation-dialog]"),
-  annotationForm: document.querySelector("[data-annotation-form]"),
-  annotationTarget: document.querySelector("[data-annotation-target]"),
-  annotationPolicies: document.querySelectorAll("[data-annotation-policy]"),
-  annotationCloseButtons: document.querySelectorAll("[data-close-annotation]"),
-  saveOverlay: document.querySelector("[data-editor-save-overlay]"),
-  saveStatus: document.querySelector("[data-editor-save-status]"),
-  saveProgress: document.querySelector("[data-editor-save-progress]"),
-  toastContainer: document.querySelector("[data-editor-toast-container]")
-};
-const state = {
-  workspace: null,
-  session: null,
-  schema: null,
-  effectiveIndex: null,
-  sections: [],
-  activeSection: "",
-  mappingGroup: null,
-  mappingTemplates: [],
-  mappingGuiSlot: null,
-  anchorPath: null,
-  useSavedPath: null,
-  guiPreview: null,
-  guiPreviewExpanded: false,
-  guiSelectedSlot: null,
-  guiUnplacedQuery: "",
-  guiUnplacedCollapsed: false,
-  guiStatesCollapsed: false,
-  collapsedGuiStateCards: new Set(),
-  fileQuery: "",
-  expandedFolders: new Set(),
-  activeSchematicPath: "",
-  replacingSchematicPath: "",
-  addingSchematicTarget: null,
-  query: "",
-  viewMode: "all",
-  collapsedGroups: new Set(),
-  templatePresentation: null,
-  annotationPath: null,
-  messageTokens: [],
-  messageMacros: null,
-  defaultLanguageOptions: [],
-  defaultConfigOptions: [],
-  defaultMiscUpgradeOptions: [],
-  editorMode: "visual",
-  navigationDrawerOpen: false,
-  navigationPanel: "sections",
-  remoteSession: null,
-  draftRecovery: null,
-  remoteIssueKey: "",
-  remoteExpired: false,
-  recoveryCodeDraft: null,
-  downloadingRecovery: false,
-  saving: false
-};
+const elements = queryWorkspaceElements();
+const state = createWorkspaceState();
 
 let editorSettings = applyEditorSettings(loadEditorSettings());
 
@@ -500,7 +282,7 @@ async function loadSourceEditor() {
         async onSave(session) {
           session.exported = false;
           await activateWorkspaceFile(session.fileName);
-          announce("Applied the YAML changes and rebuilt the visual editor.", false, "YAML changes applied");
+          announce("Applied YAML changes and updated the visual editor.", false, "YAML changes applied");
         },
         onDraftChange: scheduleRemoteDraftSave
       })
@@ -1354,7 +1136,7 @@ function expandFolderPath(fileName) {
 }
 
 function renderFileTree(node, folderPath = [], inheritedAddon = null, allFiles = []) {
-  const list = element("ul", "editor-tree editor-file-tree list-unstyled m-0 p-0");
+  const list = element("ul", "editor-tree editor-file-tree list-unstyled p-0");
   const folders = [...node.folders.values()].sort((left, right) =>
     left.name.localeCompare(right.name, "en-US", { numeric: true, sensitivity: "base" })
   );
@@ -1787,7 +1569,7 @@ function openAddSchematicDialog() {
   const target = schematicAddTarget();
 
   if (!target) {
-    announce("That building's schematic folder could not be determined.", true);
+    announce("Couldn't find a schematic folder for this building.", true);
     return;
   }
 
@@ -2057,7 +1839,7 @@ async function setEditorMode(mode, { focus = false } = {}) {
     setBusy(true, "Loading code editor…");
     editor = await loadSourceEditor();
   } catch {
-    announce("The code editor could not be loaded. Check your connection and try again.", true, "Code editor unavailable");
+    announce("Couldn't load the code editor. Check your connection and try again.", true, "Code editor unavailable");
     return;
   } finally {
     setBusy(false);
@@ -2364,7 +2146,7 @@ function addGuiButtonAtSlot(slot) {
   const group = guiOptionsGroup();
 
   if (!group) {
-    announce("This GUI schema does not expose an options section for new buttons.", true);
+    announce("This GUI doesn't have an options section for adding buttons.", true);
     return;
   }
 
@@ -2664,7 +2446,7 @@ function renderGuiStates(preview) {
     const title = element("div", "d-flex align-items-center justify-content-between gap-3");
     const toggle = element("button", "editor-icon-button editor-interactive-surface d-inline-grid flex-shrink-0");
     const toggleIcon = element("i", collapsed ? "fa-solid fa-chevron-down" : "fa-solid fa-chevron-up");
-    const statesId = `editor-gui-condition-card-${++labeledControlId}`;
+    const statesId = nextControlId("editor-gui-condition-card");
     toggle.type = "button";
     toggle.setAttribute("aria-controls", statesId);
     toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
@@ -2826,7 +2608,7 @@ function guiSlot(slot, preview, geometry, layout) {
       "span",
       "editor-material-icon editor-inventory-condition-preview overflow-hidden"
     );
-    const count = element("span", "editor-pill fw-bold text-nowrap editor-inventory-state-count position-absolute d-inline-flex align-items-center text-center", String(option.states.length));
+    const count = element("span", "editor-pill fw-bold text-nowrap editor-inventory-state-count position-absolute align-items-center text-center", String(option.states.length));
     count.setAttribute("aria-label", pluralize(option.states.length, "conditional appearance"));
     button.append(appearancePreview, count);
     configureConditionalAppearancePreview(button, option, tooltip, appearancePreview, count);
@@ -3390,24 +3172,6 @@ function sectionChangeCount(section) {
   ).length;
 }
 
-function sidebarChangeBadge(changeCount, label) {
-  const badge = element("span", "editor-pill fw-bold text-nowrap editor-sidebar-badge editor-sidebar-badge--changes d-inline-flex align-items-center justify-content-center flex-shrink-0 gap-1 text-center");
-  const icon = element("i", "fa-solid fa-pencil");
-  icon.setAttribute("aria-hidden", "true");
-  badge.title = label;
-  badge.setAttribute("aria-label", label);
-  badge.append(icon, document.createTextNode(String(changeCount)));
-  return badge;
-}
-
-function addonPill(addon) {
-  const pill = element("span", "editor-pill fw-bold text-nowrap editor-addon-pill flex-shrink-0 overflow-hidden", addon.label);
-  pill.dataset.addon = addon.id;
-  pill.title = `${addon.label} addon`;
-  pill.setAttribute("aria-label", `${addon.label} addon`);
-  return pill;
-}
-
 function renderActiveSection() {
   const section = visibleSections().find((candidate) => candidate.key === state.activeSection);
   elements.form.replaceChildren();
@@ -3657,41 +3421,47 @@ function renderField(field, index, fields, owner) {
     schemaId: state.schema?.id ?? "",
     changed,
     editable: state.session.document.editable,
-    onChange: updateOption,
-    onUndo: undoOption,
-    onResetDefault: resetOptionToDefault,
-    onRemove: removeOption,
-    onRename: renameOption,
-    onMoveUp: conditionalOutputs && previous && !fallback
-      ? () => moveOption(field.path, -1)
-      : null,
-    onMoveDown: conditionalOutputs && next && (fallback || next.entry.key !== "else")
-      ? () => moveOption(field.path, 1)
-      : null,
-    onRevealAnchor: revealAnchorDefinition,
-    onResolveAnchor: resolveAnchorSource,
-    onRenameAnchor: renameAnchorDefinition,
-    onRemoveAnchor: removeAnchorDefinition,
-    onDetachAnchor: detachAnchorReference,
-    onDetachListAnchor: detachListAnchorReference,
-    onRemoveListAnchor: removeListAnchorDefinition,
-    onRevealListAnchor: revealListAnchorDefinition,
-    onResolveListAnchor: resolveListAnchorSource,
-    onListAnchorNames: compatibleSequenceNames,
-    onCreateAnchor: openAnchorDialog,
-    onUseAnchor: openUseSavedDialog,
-    onAddMessageEffect: addMessageEffect,
-    onEditAnnotations: openAnnotationDialog,
-    onNavigateTemplate: navigateTemplateTarget,
-    templateContext: state.templatePresentation?.contextForEntry(field.entry) ?? null,
-    templateDefinitions: state.templatePresentation?.definitions ?? [],
-    anchorNames: reusableSettingsNamesBefore(field.entry),
-    defaultOption,
-    defaultSource: profileDefault?.source ?? "",
-    originalSource: state.session.document.originalIndex?.byPath.get(pathKey(field.path))?.source ?? "",
-    availableGuiSlots: field.entry.key === "slot" ? availableGuiSlots(state.guiPreview) : [],
-    messageTokens: state.messageTokens,
-    messageMacros: state.messageMacros
+    actions: {
+      onChange: updateOption,
+      onUndo: undoOption,
+      onResetDefault: resetOptionToDefault,
+      onRemove: removeOption,
+      onRename: renameOption,
+      onMoveUp: conditionalOutputs && previous && !fallback
+        ? () => moveOption(field.path, -1)
+        : null,
+      onMoveDown: conditionalOutputs && next && (fallback || next.entry.key !== "else")
+        ? () => moveOption(field.path, 1)
+        : null,
+      onAddMessageEffect: addMessageEffect,
+      onEditAnnotations: openAnnotationDialog,
+      onNavigateTemplate: navigateTemplateTarget
+    },
+    anchorActions: {
+      reveal: revealAnchorDefinition,
+      resolve: resolveAnchorSource,
+      rename: renameAnchorDefinition,
+      remove: removeAnchorDefinition,
+      detach: detachAnchorReference,
+      detachList: detachListAnchorReference,
+      removeList: removeListAnchorDefinition,
+      revealList: revealListAnchorDefinition,
+      resolveList: resolveListAnchorSource,
+      listNames: compatibleSequenceNames,
+      create: openAnchorDialog,
+      use: openUseSavedDialog
+    },
+    context: {
+      templateContext: state.templatePresentation?.contextForEntry(field.entry) ?? null,
+      templateDefinitions: state.templatePresentation?.definitions ?? [],
+      anchorNames: reusableSettingsNamesBefore(field.entry),
+      defaultOption,
+      defaultSource: profileDefault?.source ?? "",
+      originalSource: state.session.document.originalIndex?.byPath.get(pathKey(field.path))?.source ?? "",
+      availableGuiSlots: field.entry.key === "slot" ? availableGuiSlots(state.guiPreview) : [],
+      messageTokens: state.messageTokens,
+      messageMacros: state.messageMacros
+    }
   });
 }
 
@@ -4041,7 +3811,7 @@ function labeledControl(label, control) {
   }
 
   const root = element("div", "form-floating editor-floating");
-  const id = control.id || `editor-workspace-control-${++labeledControlId}`;
+  const id = control.id || nextControlId("editor-workspace-control");
   control.id = id;
   if (control.matches("input, textarea") && !control.placeholder) {
     control.placeholder = label;
@@ -4109,7 +3879,7 @@ function reusableSettingsNotice(owner, sharedGroup = null) {
   icon.append(element("i", "fa-solid fa-link"));
   const copy = element("div", "editor-reusable-copy d-grid gap-1 min-w-0");
   const input = anchorNameControl(owner.entry, name);
-  const controlId = input.id || `editor-workspace-control-${++labeledControlId}`;
+  const controlId = input.id || nextControlId("editor-workspace-control");
   input.id = controlId;
   const relation = element("div", "editor-reusable-relation d-flex flex-wrap align-items-center gap-2 min-w-0");
   const label = element("label", "editor-reusable-name fw-bold", "Shared as:");
@@ -5061,11 +4831,6 @@ function focusSectionHeading() {
   elements.sectionTitle.addEventListener("blur", () => elements.sectionTitle.removeAttribute("tabindex"), { once: true });
 }
 
-function samePath(left, right) {
-  return left.length === right.length
-    && left.every((segment, position) => segment === right[position]);
-}
-
 function mappingSpec(group, { entryKey = "", guiSlot = null } = {}) {
   return mappingCreationSpec({
     schemaId: state.schema?.id,
@@ -5540,37 +5305,6 @@ function renderDirectMappingDraft(group) {
   return row;
 }
 
-function dangerButton(label, action, iconOnly = false) {
-  const classes = iconOnly
-    ? "editor-icon-button editor-interactive-surface editor-icon-button--danger d-inline-grid"
-    : "btn btn-sm btn-site-danger d-inline-flex align-items-center gap-2";
-  const button = element("button", classes);
-  button.type = "button";
-  button.title = label;
-  button.setAttribute("aria-label", label);
-  button.append(element("i", "fa-solid fa-trash"));
-  if (!iconOnly) {
-    button.append(document.createTextNode("Remove section"));
-  }
-
-  button.addEventListener("click", action);
-  return button;
-}
-
-function undoButton(label, action) {
-  return headerIconButton(label, "fa-solid fa-rotate-left", action);
-}
-
-function headerIconButton(label, iconClass, action) {
-  const button = element("button", "editor-icon-button editor-interactive-surface d-inline-grid");
-  button.type = "button";
-  button.title = label;
-  button.setAttribute("aria-label", label);
-  button.append(element("i", iconClass));
-  button.addEventListener("click", action);
-  return button;
-}
-
 function openMappingDialog(group, { guiSlot = null } = {}) {
   state.mappingGroup = group;
   state.mappingGuiSlot = guiSlot;
@@ -5750,12 +5484,6 @@ function mappingTemplates(group) {
   );
 }
 
-function selectOption(label, value) {
-  const node = element("option", "", label);
-  node.value = value;
-  return node;
-}
-
 async function openPreview() {
   if (!state.workspace) {
     return;
@@ -5906,7 +5634,7 @@ async function saveCurrentWorkspace() {
 
   if (unfinishedRows) {
     const action = state.remoteSession ? "saving" : "downloading";
-    announce(`Complete or cancel ${pluralize(unfinishedRows, "unfinished item row")} before ${action}.`, true);
+    announce(`Finish or cancel ${pluralize(unfinishedRows, "unfinished item")} before ${action}.`, true);
     return;
   }
 
@@ -6197,7 +5925,7 @@ function remoteWorkspaceIssue() {
     return {
       key: `applying:${snapshot.resultRevision}`,
       status: "Server is applying changes",
-      message: "The Minecraft server is applying this revision. Saving will resume when it finishes.",
+      message: "Your server is still applying the previous save. You can save again once it finishes.",
       title: "Server is applying changes",
       terminal: false,
       locksEditor: false
@@ -6519,76 +6247,6 @@ async function clearRemoteDraft(recovery, { session = false } = {}) {
 
 openRemoteWorkspace();
 
-function pluralize(count, word) {
-  return `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
-}
-
-function displaySettingPath(path = []) {
-  return Array.isArray(path) ? path.join(" → ") : String(path ?? "");
-}
-
-function button(label, iconClass, className) {
-  const node = element("button", className);
-  node.type = "button";
-  node.append(element("i", iconClass), document.createTextNode(label));
-  return node;
-}
-
-function element(tagName, className = "", text = "") {
-  const node = document.createElement(tagName);
-
-  if (className) {
-    node.className = className;
-  }
-
-  if (text) {
-    node.textContent = text;
-  }
-
-  return node;
-}
-
-function appendSemanticBadges(container, owner) {
-  const visibleSyntax = owner.syntax && owner.syntax.showBadge !== false ? owner.syntax : null;
-
-  if (!visibleSyntax && !owner.annotations?.length) {
-    return;
-  }
-
-  const badges = element("span", "editor-semantic-badges d-inline-flex flex-wrap align-items-center gap-1 ms-2");
-
-  if (visibleSyntax) {
-    badges.append(semanticBadge(visibleSyntax.label, visibleSyntax.kind));
-  }
-
-  for (const annotation of owner.annotations ?? []) {
-    const badge = semanticBadge(annotation.label, annotation.id);
-    badge.title = annotation.description;
-    badges.append(badge);
-  }
-
-  container.append(badges);
-}
-
-function inheritancePolicyText(annotations = []) {
-  if (!annotations.length) {
-    return "";
-  }
-
-  return `Inheritance rules: ${annotations.map((annotation) => annotation.label).join(", ")}. ${annotations.map((annotation) => annotation.description).join(" ")}`;
-}
-
-function semanticBadge(label, kind) {
-  return element("span", `editor-pill fw-bold text-nowrap editor-badge editor-badge--syntax editor-badge--${kind} d-inline-flex align-items-center`, label);
-}
-
-function announce(message, error = false, title = error ? "Action failed" : "Update complete") {
-  showSiteToast({
-    container: elements.toastContainer,
-    title,
-    message,
-    kind: error ? "is-error" : "is-success",
-    delay: 5000,
-    replace: true
-  });
+function announce(message, error = false, title = error ? "Something went wrong" : "Done") {
+  announceEditorToast(elements.toastContainer, message, error, title);
 }

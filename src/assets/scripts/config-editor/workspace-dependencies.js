@@ -1,4 +1,5 @@
 import { parseAnchorName, parseFunctionCall, parseImportedAnchor } from "./kingdoms-yaml.js";
+import { directChildren, escapeRegExp, hasPathPrefix } from "./yaml-path.js";
 import { parseSimpleLiteral, pathKey } from "./yaml-source.js";
 
 const CONFIGURATION_MENU_LINKS = [
@@ -262,7 +263,7 @@ function upgradeCatalogWarnings(workspace, session) {
 }
 
 function looksLikeUpgradeButton(index, option, kind) {
-  const descendants = index.entries.filter((entry) => startsWith(entry.path, option.path));
+  const descendants = index.entries.filter((entry) => hasPathPrefix(entry.path, option.path));
 
   if (kind === "misc") {
     return descendants.some((entry) => entry.key === "[fn]" || entry.syntax?.kind === "function-merge");
@@ -682,14 +683,34 @@ function isGuiPath(path) {
   return /(?:^|\/)guis\//i.test(normalizedPath(path));
 }
 
-function directChildren(index, parentPath) {
-  return index.entries.filter((entry) =>
-    entry.path.length === parentPath.length + 1 && startsWith(entry.path, parentPath)
-  );
+export function miscUpgradeIds(workspace, defaultOptions = []) {
+  const uploaded = miscUpgradeSession(workspace);
+  const candidates = uploaded
+    ? uploaded.document.index.entries
+      .filter((entry) => entry.path.length === 1)
+      .map((entry) => entry.key)
+    : defaultOptions
+      .filter((option) => option.path.length === 1)
+      .map((option) => option.path[0]);
+
+  return [...new Set(candidates.filter(isUpgradeId))];
 }
 
-function startsWith(path, prefix) {
-  return prefix.every((segment, index) => path[index] === segment);
+function miscUpgradeSession(workspace) {
+  return (workspace?.files ?? [])
+    .filter((session) => normalizedPath(session.fileName).split("/").at(-1)?.toLocaleLowerCase("en-US") === "misc-upgrades.yml")
+    .filter((session) => !isGuiPath(session.fileName))
+    .sort((left, right) => pathDepth(left.fileName) - pathDepth(right.fileName))[0] ?? null;
+}
+
+function isUpgradeId(value) {
+  const key = String(value).trim();
+
+  return Boolean(key) && !/^[[(]/.test(key);
+}
+
+function pathDepth(value) {
+  return normalizedPath(value).split("/").filter(Boolean).length;
 }
 
 function scalarValue(index, path) {
@@ -704,10 +725,6 @@ function simpleValue(source) {
 
 function normalizeIdentifier(value) {
   return String(value).trim().replaceAll(/[-\s]+/g, "_").toLocaleUpperCase("en-US");
-}
-
-function escapeRegExp(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function uniqueByPath(items) {
