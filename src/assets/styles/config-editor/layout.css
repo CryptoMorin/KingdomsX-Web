@@ -76,7 +76,6 @@ html[data-editor-session-pending] [data-editor-session-loading] {
 
 .editor-header {
   z-index: 50;
-  border-bottom-color: var(--kingdomsx-line-warm);
   background: rgba(7, 16, 25, 0.45);
 }
 

@@ -146,18 +146,28 @@ h3 {
 .site-header {
   --navigation-blur: blur(1.5rem);
   isolation: isolate;
-  border-bottom: 0.0625rem solid var(--kingdomsx-line-warm);
+  padding-bottom: 0.0625rem;
   background: transparent;
 }
 
-.site-header::before {
+.site-header::before,
+.site-header::after {
   content: "";
   position: absolute;
-  inset: 0;
   z-index: -1;
   pointer-events: none;
+}
+
+.site-header::before {
+  inset: 0;
   -webkit-backdrop-filter: var(--navigation-blur);
   backdrop-filter: var(--navigation-blur);
+}
+
+.site-header::after {
+  inset: auto 0 0 0;
+  height: 0.0625rem;
+  background: var(--kingdomsx-line-warm);
 }
 
 @supports (-webkit-touch-callout: none) {
