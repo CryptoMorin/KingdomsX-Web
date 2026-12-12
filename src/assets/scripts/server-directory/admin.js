@@ -101,7 +101,7 @@ const ADMIN_MESSAGES = {
       },
       {
         title: "Repeated downtime",
-        text: "This listing is suspended after repeated downtime or failed checks. Bring the server back online and contact staff for a new review.",
+        text: "Staff suspended your listing after repeated downtime. Bring your server back online, then contact staff for another review.",
       },
       {
         title: "Owner or staff request",
@@ -327,7 +327,7 @@ const initServerAdmin = () => {
   const modalController = modal instanceof HTMLElement ? Modal.getOrCreateInstance(modal) : null;
 
   const disposeEditControls = () => {
-    modal.querySelectorAll("[data-server-regions-toggle]").forEach((toggle) => Dropdown.getInstance(toggle)?.dispose());
+    modal.querySelectorAll("[data-server-regions-toggle], [data-server-languages-toggle]").forEach((toggle) => Dropdown.getInstance(toggle)?.dispose());
   };
 
   modal?.addEventListener("hide.bs.modal", (event) => {
@@ -619,6 +619,8 @@ const initServerAdmin = () => {
   });
 
   const runAdminAction = async (button, id, action, notes = "", reasonCode = "") => {
+    const refreshFeedback = action === "refresh-status" ? modal?.querySelector("[data-admin-refresh-error]") : null;
+
     if (action === "delete") {
       const server = servers.get(id);
       const name = server?.name || "this server";
@@ -630,6 +632,11 @@ const initServerAdmin = () => {
 
     button.disabled = true;
     setMessage(ADMIN_MESSAGES.status.runningAction(action));
+
+    if (refreshFeedback instanceof HTMLElement) {
+      refreshFeedback.hidden = true;
+      refreshFeedback.textContent = "";
+    }
 
     try {
       const data =
@@ -670,10 +677,15 @@ const initServerAdmin = () => {
       modalController?.hide();
       load();
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : ADMIN_MESSAGES.errors.moderationFailed,
-        "is-error"
-      );
+      const message = error instanceof Error ? error.message : ADMIN_MESSAGES.errors.moderationFailed;
+
+      if (refreshFeedback instanceof HTMLElement && refreshFeedback.isConnected && modal?.classList.contains("show")) {
+        refreshFeedback.hidden = false;
+        refreshFeedback.textContent = message;
+        setMessage("");
+      } else {
+        setMessage(message, "is-error");
+      }
     } finally {
       button.disabled = false;
     }

@@ -12,6 +12,7 @@ import {
   discordReviewDeletionJobStatement
 } from "../discord/outbox";
 import { adminSelectSql, suspendedAddressStatement } from "../moderation/moderation-storage";
+import { clearServerStatusStatement } from "../status/status-storage";
 import { verificationConsumptionStatements } from "../verification/proofs";
 import { listingWriteCondition, type ListingWriteGuard } from "../core/listing-write-guard";
 import type { parsePublicDetailsInput } from "./validation";
@@ -95,6 +96,7 @@ type AutoSuspensionInput = {
   notes: string;
   eventNotes: string;
   timestamp: string;
+  clearEndpointStatus?: boolean;
 };
 
 export function autoSuspensionStatements(
@@ -116,6 +118,9 @@ export function autoSuspensionStatements(
       moderationNotes: suspension.notes,
       createdAt: suspension.timestamp
     }),
+    ...(suspension.clearEndpointStatus
+      ? [clearServerStatusStatement(env, suspension.serverId, guard)]
+      : []),
     ...verificationConsumptionStatements(env, suspension.input, suspension.timestamp, guard),
     env.DB.prepare(
       `
@@ -173,6 +178,13 @@ export async function submissionQuotaCounts(
   };
 }
 
+// A newer check on the same endpoint invalidates the whole submission, including proof consumption
+const NO_NEWER_STATUS_SQL = `NOT EXISTS (
+  SELECT 1 FROM server_status ss
+  WHERE ss.server_id = servers.id
+    AND MAX(COALESCE(ss.checked_at, ''), COALESCE(ss.refresh_attempted_at, '')) >= ?
+)`;
+
 export function newSubmissionServerStatement(
   env: DirectoryEnv,
   input: {
@@ -190,6 +202,7 @@ export function newSubmissionServerStatement(
         UPDATE servers SET name = ?, description = ?, regions_json = ?, languages_json = ?, website_url = ?, social_links_json = ?, status = 'pending',
           owner_account_id = ?, approved_at = NULL, suspended_at = NULL, updated_at = ?
         WHERE id = ? AND owner_account_id IS ? AND status = ? AND updated_at = ?
+          AND ${NO_NEWER_STATUS_SQL}
           AND NOT EXISTS (SELECT 1 FROM suspended_server_addresses WHERE normalized_host = ? AND port = ?)
       `
     ).bind(
@@ -205,6 +218,7 @@ export function newSubmissionServerStatement(
       input.existing.owner_account_id,
       input.existing.status,
       input.existing.updated_at,
+      input.timestamp,
       input.submission.normalized.host,
       input.submission.normalized.port
     )
@@ -269,56 +283,37 @@ export function resubmissionServerStatement(
   input: SubmissionInput,
   owned: AdminServerRow,
   accountId: string,
-  keepsApproval: boolean,
+  addressChanged: boolean,
   timestamp: string
 ) {
-  return keepsApproval
-    ? env.DB.prepare(
-      `
-        UPDATE servers SET name = ?, description = ?, regions_json = ?, languages_json = ?, normalized_host = ?, port = ?, website_url = ?, social_links_json = ?, updated_at = ?
-        WHERE id = ? AND owner_account_id = ? AND status = 'approved' AND updated_at = ?
-          AND NOT EXISTS (SELECT 1 FROM suspended_server_addresses WHERE normalized_host = ? AND port = ?)
-      `
-    ).bind(
-      input.name,
-      input.description,
-      JSON.stringify(input.regions),
-      JSON.stringify(input.languages),
-      input.normalized.host,
-      input.normalized.port,
-      input.websiteUrl,
-      JSON.stringify(input.socialLinks),
-      timestamp,
-      owned.id,
-      accountId,
-      owned.updated_at,
-      input.normalized.host,
-      input.normalized.port
-    )
-    : env.DB.prepare(
-      `
-        UPDATE servers SET name = ?, description = ?, regions_json = ?, languages_json = ?, normalized_host = ?, port = ?, website_url = ?, social_links_json = ?,
-          status = 'pending', approved_at = NULL, suspended_at = NULL, updated_at = ?
-        WHERE id = ? AND owner_account_id = ? AND status = ? AND updated_at = ?
-          AND NOT EXISTS (SELECT 1 FROM suspended_server_addresses WHERE normalized_host = ? AND port = ?)
-      `
-    ).bind(
-      input.name,
-      input.description,
-      JSON.stringify(input.regions),
-      JSON.stringify(input.languages),
-      input.normalized.host,
-      input.normalized.port,
-      input.websiteUrl,
-      JSON.stringify(input.socialLinks),
-      timestamp,
-      owned.id,
-      accountId,
-      owned.status,
-      owned.updated_at,
-      input.normalized.host,
-      input.normalized.port
-    );
+  return env.DB.prepare(
+    `
+    UPDATE servers
+    SET name = ?, description = ?, regions_json = ?, languages_json = ?, normalized_host = ?, port = ?,
+        website_url = ?, social_links_json = ?, updated_at = ?
+        ${owned.status === "approved" ? "" : ", status = 'pending', approved_at = NULL, suspended_at = NULL"}
+    WHERE id = ? AND owner_account_id = ? AND status = ? AND updated_at = ?
+      AND NOT EXISTS (SELECT 1 FROM suspended_server_addresses WHERE normalized_host = ? AND port = ?)
+      ${addressChanged ? "" : `AND ${NO_NEWER_STATUS_SQL}`}
+  `
+  ).bind(
+    input.name,
+    input.description,
+    JSON.stringify(input.regions),
+    JSON.stringify(input.languages),
+    input.normalized.host,
+    input.normalized.port,
+    input.websiteUrl,
+    JSON.stringify(input.socialLinks),
+    timestamp,
+    owned.id,
+    accountId,
+    owned.status,
+    owned.updated_at,
+    input.normalized.host,
+    input.normalized.port,
+    ...(addressChanged ? [] : [timestamp])
+  );
 }
 
 export function resubmissionEventStatement(
@@ -341,6 +336,43 @@ export function resubmissionEventStatement(
     timestamp,
     ...condition.bindings
   );
+}
+
+export function restoreOfflineListingStatements(
+  env: DirectoryEnv,
+  owned: AdminServerRow,
+  { accountId, challengeId, proofCutoff, timestamp, eventId }: {
+    accountId: string;
+    challengeId: string;
+    proofCutoff: string;
+    timestamp: string;
+    eventId: string;
+  }
+): D1PreparedStatement[] {
+  return [
+    env.DB.prepare(`
+      UPDATE servers
+      SET status = 'approved', updated_at = ?
+      WHERE id = ? AND owner_account_id = ? AND status = 'hidden_offline' AND updated_at = ?
+        AND NOT EXISTS (
+          SELECT 1 FROM suspended_server_addresses
+          WHERE normalized_host = servers.normalized_host AND port = servers.port
+        )
+        AND EXISTS (
+          SELECT 1 FROM server_verification_challenges proof
+          WHERE proof.id = ? AND proof.owner_account_id = servers.owner_account_id
+            AND proof.normalized_host = servers.normalized_host AND proof.port = servers.port
+            AND proof.status = 'verified' AND proof.consumed_at IS NULL
+            AND proof.verified_at > MAX(servers.updated_at, ?)
+        )
+        AND ${NO_NEWER_STATUS_SQL}
+    `).bind(timestamp, owned.id, accountId, owned.updated_at, challengeId, proofCutoff, timestamp),
+    env.DB.prepare(`
+      INSERT INTO moderation_events (id, server_id, actor, action, notes, created_at)
+      SELECT ?, ?, 'owner', 'restored', 'Owner restored the listing after verifying the server.', ?
+      WHERE changes() = 1
+    `).bind(eventId, owned.id, timestamp)
+  ];
 }
 
 export function publicDetailsStatements(

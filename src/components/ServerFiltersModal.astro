@@ -1,0 +1,78 @@
+---
+import { SERVER_SEARCH_MAX_LENGTH, SERVER_SORT_OPTIONS } from "../server-listing-metadata";
+
+const pickers = [
+  { name: "region", label: "Region", icon: "fa-globe" },
+  { name: "language", label: "Language", icon: "fa-language" },
+];
+---
+<div class="modal fade servers-filters-modal" id="servers-filters-modal" tabindex="-1" aria-labelledby="servers-filters-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content surface-panel site-modal-surface overflow-visible">
+      <div class="modal-header site-modal-header align-items-center justify-content-between gap-3">
+        <h2 class="modal-title" id="servers-filters-title">Search and filters</h2>
+        <button class="site-modal-close d-inline-grid flex-shrink-0" type="button" data-bs-dismiss="modal" aria-label="Close">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="modal-body site-modal-body d-grid gap-4">
+        <div>
+          <span class="form-label d-block mb-1" aria-hidden="true">Search</span>
+          <p class="form-text mt-0 mb-3" id="filter-query-description">Find servers by name, description, address or version.</p>
+          <div class="form-floating server-submit-floating server-submit-floating-icon">
+            <span class="server-submit-field-icon d-inline-flex align-items-center justify-content-center">
+              <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+            </span>
+            <input class="form-control" type="search" id="filter-query" name="q" maxlength={SERVER_SEARCH_MAX_LENGTH} placeholder="Search" aria-describedby="filter-query-description" autocomplete="off" />
+            <label for="filter-query">Search</label>
+          </div>
+        </div>
+        <div class="row g-3">
+          {pickers.map(({ name, label, icon }) => (
+            <div class="col-12 col-sm-6">
+              <span class="form-label d-block" id={`filter-${name}-title`}>{label}</span>
+              <div class="dropdown" data-filter-picker={name}>
+                <button
+                  class="servers-toolbar-control cursor-pointer d-flex align-items-center gap-2 w-100"
+                  type="button"
+                  data-bs-toggle="dropdown"
+                  aria-expanded="false"
+                  aria-controls={`filter-${name}-menu`}
+                  aria-labelledby={`filter-${name}-title filter-${name}-value`}
+                >
+                  <i class:list={["fa-solid servers-toolbar-control-icon", icon]} aria-hidden="true"></i>
+                  <span class="text-truncate" id={`filter-${name}-value`}></span>
+                  <i class="fa-solid fa-chevron-down servers-toolbar-control-caret ms-auto" aria-hidden="true"></i>
+                </button>
+                <div
+                  class:list={["dropdown-menu servers-filter-menu w-100 min-w-0", name === "language" ? "servers-language-filter-menu p-0 overflow-hidden" : "p-2 overflow-y-auto"]}
+                  id={`filter-${name}-menu`}
+                  role="group"
+                  aria-label={label}
+                ></div>
+              </div>
+            </div>
+          ))}
+        </div>
+        <fieldset>
+          <legend class="form-label float-none mb-3">Sort by</legend>
+          <div class="row row-cols-1 row-cols-sm-3 g-2">
+            {SERVER_SORT_OPTIONS.map(({ value, label }) => (
+              <div class="col">
+                <label class="servers-sort-option cursor-pointer rounded-3 d-flex align-items-center gap-2 p-3 h-100">
+                  <input class="form-check-input flex-shrink-0 m-0" type="radio" name="sort" value={value} checked={value === "newest"} />
+                  <strong>{label}</strong>
+                </label>
+              </div>
+            ))}
+          </div>
+        </fieldset>
+      </div>
+      <div class="modal-footer site-modal-footer gap-2">
+        <button class="btn btn-site-secondary btn-site-sm m-0 me-auto" type="reset">Reset</button>
+        <button class="btn btn-site-secondary btn-site-sm m-0" type="button" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-site btn-site-primary btn-site-sm fw-bold m-0" type="submit"><i class="fa-solid fa-check me-2" aria-hidden="true"></i>Apply filters</button>
+      </div>
+    </form>
+  </div>
+</div>

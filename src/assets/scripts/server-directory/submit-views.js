@@ -51,6 +51,7 @@ export const SERVER_MESSAGES = {
         "Your server responded successfully, confirming that you are running KingdomsX. You can now submit your listing for review.",
       verifiedUpdateMessage:
         "Your server responded successfully, confirming that you are running KingdomsX. You can now save your changes.",
+      verifiedRestoreMessage: "Your server is still using KingdomsX. You can now restore your listing.",
       expiredTitle: "Verification failed",
       expiredMessage:
         "Your server did not respond before the verification code expired, so we couldn't confirm that you are running KingdomsX. Start verification again to try once more.",
@@ -91,13 +92,19 @@ export const SERVER_MESSAGES = {
       rejected: "This listing needs changes before staff can approve it.",
       suspended: "This listing is suspended. Contact staff if you believe it should be reviewed again.",
       hidden_offline:
-        "This approved listing is hidden because it has been offline for an extended period. You can submit corrected details for a new staff review.",
+        "We hid your listing after 14 days of server downtime. Re-verify that your server is still using KingdomsX to restore it at the same address. If the address changed, update your details and resubmit for review.",
       fallback: "This listing is tied to your Discord account."
     },
     notifications: {
       approvedTitle: "Listing approved",
       pendingTitle: "Review pending",
+      hiddenOfflineTitle: "Your listing is hidden",
       feedbackTitle: "Review feedback"
+    },
+    restore: {
+      submitting: { title: "Restoring listing", message: "Checking that your server is back online..." },
+      success: { title: "Listing restored", message: "Your server is back on the public server list." },
+      failure: { title: "Couldn’t restore listing", message: "Try restoring your listing again in a bit." }
     },
     toasts: {
       noChangesMade: {
@@ -159,9 +166,60 @@ export const notificationFromItem = (item) => ({
       ? SERVER_MESSAGES.submit.notifications.approvedTitle
       : item.reviewStatus === "pending"
         ? SERVER_MESSAGES.submit.notifications.pendingTitle
-        : SERVER_MESSAGES.submit.notifications.feedbackTitle,
-  message: item.rejectionReason || statusMessage(item)
+        : item.reviewStatus === "hidden_offline"
+          ? SERVER_MESSAGES.submit.notifications.hiddenOfflineTitle
+          : SERVER_MESSAGES.submit.notifications.feedbackTitle,
+  message: item.reviewStatus === "hidden_offline" ? statusMessage(item) : item.rejectionReason || statusMessage(item)
 });
+
+export const checkHealthNoticeFromItem = (item) => {
+  const health = item?.checkHealth;
+
+  if (item?.reviewStatus !== "approved" || !health) {
+    return null;
+  }
+
+  const autoHideDays = Number(health.autoHideAfterDays ?? 14);
+
+  if (health.state === "offline") {
+    const daysUntil = health.daysUntilAutoHide;
+
+    if (daysUntil === 0) {
+      return {
+        kind: "is-error",
+        icon: "fa-solid fa-exclamation",
+        title: "Your listing is about to be hidden",
+        message: `Your server has been offline for ${autoHideDays} days. Bring it back online to keep your listing visible.`
+      };
+    }
+
+    const sinceMessage = health.offlineSince
+      ? `Your server has been offline since ${formatDate(health.offlineSince)}. `
+      : "";
+    const offlineCondition = sinceMessage ? "If it stays offline" : "If your server stays offline";
+    const cutoffText = typeof daysUntil === "number"
+      ? `${offlineCondition}, we’ll hide your listing in ${daysUntil} ${daysUntil === 1 ? "day" : "days"}${health.autoHideAt ? `, around ${formatDate(health.autoHideAt)}` : ""}.`
+      : `If your server stays offline for ${autoHideDays} days, we’ll hide your listing.`;
+
+    return {
+      kind: typeof daysUntil === "number" && daysUntil <= 3 ? "is-error" : "is-warning",
+      icon: "fa-solid fa-exclamation",
+      title: "Your server is offline",
+      message: `${sinceMessage}${cutoffText}`
+    };
+  }
+
+  if (health.state === "degraded" && !item.status?.online && !item.status?.checkedAt) {
+    return {
+      kind: "is-warning",
+      icon: "fa-solid fa-exclamation",
+      title: "We couldn’t confirm your server’s status",
+      message: "We haven’t been able to confirm that your server is online. Check that players can connect using the address on your listing."
+    };
+  }
+
+  return null;
+};
 
 export const createNotificationArea = (items, createSubmitNotice) => {
   const area = document.createElement("div");
@@ -234,7 +292,7 @@ export const renderOwnedStateView = ({ item, user, forms, page, actions }) => {
   panel.className = "server-submit-owned d-flex flex-column gap-4 min-w-0";
   panel.append(forms.createAccountBar(user));
 
-  panel.append(createNotificationArea([notificationFromItem(item)], forms.createSubmitNotice));
+  panel.append(createNotificationArea([notificationFromItem(item), checkHealthNoticeFromItem(item)], forms.createSubmitNotice));
 
   let summary = null;
   const cardActions = document.createElement("div");
@@ -249,11 +307,23 @@ export const renderOwnedStateView = ({ item, user, forms, page, actions }) => {
     edit.addEventListener("click", () => actions.renderForm("edit", item));
     cardActions.append(edit);
   } else if (item.canRequestReview) {
+    const hidden = item.reviewStatus === "hidden_offline";
+
+    if (hidden) {
+      const restore = document.createElement("button");
+      restore.className =
+        "btn btn-site btn-site-primary btn-site-sm d-inline-flex align-items-center gap-2 justify-content-center fw-bold";
+      restore.type = "button";
+      restore.innerHTML = '<i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Restore Listing';
+      restore.addEventListener("click", () => actions.renderForm("restore", item));
+      cardActions.append(restore);
+    }
+
     const edit = document.createElement("button");
-    edit.className =
-      "btn btn-site btn-site-primary btn-site-sm d-inline-flex align-items-center justify-content-center gap-2 fw-bold";
+    const variant = hidden ? "btn-site-secondary" : "btn-site btn-site-primary";
+    edit.className = `btn ${variant} btn-site-sm d-inline-flex align-items-center justify-content-center gap-2 fw-bold`;
     edit.type = "button";
-    edit.innerHTML = `<i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> ${item.reviewStatus === "rejected" ? "Update Details and Resubmit" : "Update Details"}`;
+    edit.innerHTML = '<i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Update Details and Resubmit';
     edit.addEventListener("click", () => actions.renderForm("resubmit", item));
     cardActions.append(edit);
   } else if (item.reviewStatus === "suspended") {

@@ -33,7 +33,8 @@ export function discordEmbedJobStatement(
 ): D1PreparedStatement {
   const condition = listingWriteCondition(guard);
 
-  // One row per server means newer changes replace old jobs instead of piling up
+  // Listing versions can run ahead of the clock
+  // New jobs should still run immediately
   return env.DB.prepare(
     `
     INSERT INTO discord_embed_jobs (
@@ -55,7 +56,7 @@ export function discordEmbedJobStatement(
       last_error = NULL,
       updated_at = excluded.updated_at
   `
-  ).bind(serverId, action, version, version, version, version, expectedVersion ?? null, serverId, expectedVersion ?? null, ...condition.bindings);
+  ).bind(serverId, action, version, nowIso(), version, version, expectedVersion ?? null, serverId, expectedVersion ?? null, ...condition.bindings);
 }
 
 // Review notification jobs
@@ -64,8 +65,10 @@ export function discordReviewStatusJobStatement(
   serverId: string,
   desiredStatus: ServerState,
   desiredVersion: string,
-  options: { expectedVersion?: string; editOnly?: boolean } = {}
+  options: { expectedVersion?: string; editOnly?: boolean; guard?: ListingWriteGuard } = {}
 ): D1PreparedStatement {
+  const condition = listingWriteCondition(options.guard);
+
   // A quiet showcase sync must preserve any queued review event that can post
   return env.DB.prepare(
     `
@@ -83,6 +86,7 @@ export function discordReviewStatusJobStatement(
       ?, ?, ?, 0, ?, NULL, NULL, NULL, NULL, NULL, ?, ?
     FROM submissions latest
     WHERE latest.server_id = ?
+      AND ${condition.sql}
       AND (? IS NULL OR EXISTS (
         SELECT 1 FROM servers WHERE id = latest.server_id AND status = ? AND updated_at = ?
       ))
@@ -107,10 +111,11 @@ export function discordReviewStatusJobStatement(
     desiredStatus,
     desiredVersion,
     options.editOnly ? 1 : 0,
-    desiredVersion,
+    nowIso(),
     desiredVersion,
     desiredVersion,
     serverId,
+    ...condition.bindings,
     options.expectedVersion ?? null,
     desiredStatus,
     options.expectedVersion ?? null
@@ -156,7 +161,7 @@ export function discordReviewNotificationJobStatement(
     notificationType,
     desiredStatus,
     timestamp,
-    timestamp,
+    nowIso(),
     timestamp,
     timestamp,
     ...condition.bindings
@@ -208,7 +213,7 @@ export function discordReviewDeletionJobStatement(
     discordMessageShouldBeReposted(snapshot.review_synced_at, DISCORD_ADMIN_MESSAGE_REPOST_AFTER_MS)
       ? 1
       : 0,
-    timestamp,
+    nowIso(),
     timestamp,
     timestamp,
     ...condition.bindings

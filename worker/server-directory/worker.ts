@@ -12,8 +12,18 @@ import {
 } from "./public-directory/listings";
 import { logError } from "./core/runtime";
 import { publicDirectoryHtml, publicDirectoryStateHtml, publicPaginationHtml } from "../../src/assets/scripts/server-directory/listing-html";
-import { DIRECTORY_UNAVAILABLE, publicDirectoryPath as directoryPath } from "../../src/assets/scripts/server-directory/listing-presentation";
-import { normalizeServerRegionFilter } from "../../src/server-listing-metadata";
+import {
+  DIRECTORY_UNAVAILABLE,
+  publicDirectoryPath as directoryPath,
+  type PublicServer
+} from "../../src/assets/scripts/server-directory/listing-presentation";
+import {
+  normalizeServerLanguageFilter,
+  normalizeServerRegionFilter,
+  normalizeServerSearchQuery,
+  serverLanguagesLabel,
+  serverRegionsLabel
+} from "../../src/server-listing-metadata";
 import { publicServerPermalinkPath } from "../../src/server-listing-permalink";
 
 type WorkerEnv = Omit<Cloudflare.Env, "APP_ENVIRONMENT"> & DirectoryEnv;
@@ -32,6 +42,8 @@ interface DirectoryRoute {
   sort: DirectorySort;
   page: number;
   region: string;
+  language: string;
+  query: string;
 }
 
 export default {
@@ -65,7 +77,7 @@ export default {
 
       // Keep the bare error asset paths available even when their numbers are listing IDs
       if (Number.isSafeInteger(publicId) && url.pathname !== "/403" && url.pathname !== "/404") {
-        return serveDirectoryPage(request, url, env, { status: "all", sort: "newest", page: 1, region: "" }, ctx, publicId);
+        return serveDirectoryPage(request, url, env, { status: "all", sort: "newest", page: 1, region: "", language: "", query: "" }, ctx, publicId);
       }
 
       const assetResponse = await env.ASSETS.fetch(request);
@@ -213,6 +225,7 @@ function parseDirectoryRoute(pathname: string): DirectoryRoute | null {
   const segments = normalized.split("/").filter(Boolean);
   let status: DirectoryStatus = "online";
   let region = "";
+  let language = "";
   let sort: DirectorySort = "newest";
 
   if (segments[0] === "all" || segments[0] === "online" || segments[0] === "offline") {
@@ -224,6 +237,15 @@ function parseDirectoryRoute(pathname: string): DirectoryRoute | null {
     region = normalizeServerRegionFilter(segments.shift() ?? null);
 
     if (!region) {
+      return null;
+    }
+  }
+
+  if (segments[0] === "language") {
+    segments.shift();
+    language = normalizeServerLanguageFilter(segments.shift() ?? null);
+
+    if (!language) {
       return null;
     }
   }
@@ -241,7 +263,7 @@ function parseDirectoryRoute(pathname: string): DirectoryRoute | null {
   }
 
   if (segments.length === 0) {
-    return { status, sort, page: 1, region };
+    return { status, sort, page: 1, region, language, query: "" };
   }
 
   if (segments.length !== 2 || segments[0] !== "page" || !/^[1-9]\d*$/.test(segments[1])) {
@@ -251,7 +273,7 @@ function parseDirectoryRoute(pathname: string): DirectoryRoute | null {
   const page = Number(segments[1]);
 
   return page <= PUBLIC_DIRECTORY_MAX_PAGE
-    ? { status, sort, page, region }
+    ? { status, sort, page, region, language, query: "" }
     : null;
 }
 
@@ -276,20 +298,41 @@ async function serveDirectoryPage(
 
   const querySort = highlightedId ? null : url.searchParams.get("sort");
   const queryRegion = highlightedId ? null : url.searchParams.get("region");
+  const queryLanguage = highlightedId ? null : url.searchParams.get("language");
+  const rawQuery = highlightedId ? null : url.searchParams.get("q");
   const route = {
     ...pathRoute,
     sort: querySort === null ? pathRoute.sort : parseDirectorySort(querySort),
-    region: queryRegion === null ? pathRoute.region : normalizeServerRegionFilter(queryRegion)
+    region: queryRegion === null ? pathRoute.region : normalizeServerRegionFilter(queryRegion),
+    language: queryLanguage === null ? pathRoute.language : normalizeServerLanguageFilter(queryLanguage),
+    query: rawQuery === null ? pathRoute.query : normalizeServerSearchQuery(rawQuery)
   };
-  let canonicalPath = highlightedId ? url.pathname : directoryPath(route.status, route.page, route.sort, "", route.region);
+  let canonicalPathname = highlightedId
+    ? url.pathname
+    : directoryPath(route.status, route.page, route.sort, "", route.region, route.language);
 
-  if (url.pathname !== canonicalPath || querySort !== null || queryRegion !== null) {
+  if (
+    url.pathname !== canonicalPathname ||
+    querySort !== null ||
+    queryRegion !== null ||
+    queryLanguage !== null ||
+    (rawQuery !== null && (!route.query || rawQuery !== route.query))
+  ) {
     const redirect = new URL(url);
-    redirect.pathname = canonicalPath;
+    redirect.pathname = canonicalPathname;
 
-    if (querySort !== null || queryRegion !== null) {
+    if (querySort !== null || queryRegion !== null || queryLanguage !== null) {
       redirect.searchParams.delete("sort");
       redirect.searchParams.delete("region");
+      redirect.searchParams.delete("language");
+    }
+
+    if (rawQuery !== null) {
+      if (route.query) {
+        redirect.searchParams.set("q", route.query);
+      } else {
+        redirect.searchParams.delete("q");
+      }
     }
 
     return Response.redirect(redirect.toString(), 301);
@@ -310,6 +353,14 @@ async function serveDirectoryPage(
       apiUrl.searchParams.set("region", route.region);
     }
 
+    if (route.language) {
+      apiUrl.searchParams.set("language", route.language);
+    }
+
+    if (route.query) {
+      apiUrl.searchParams.set("q", route.query);
+    }
+
     // Share the API's approved projection, normalized cache and rate limits without an HTTP request
     const collection = await routePublicCollections({
       request: new Request(apiUrl, { headers: request.headers }),
@@ -320,6 +371,10 @@ async function serveDirectoryPage(
 
     if (collection?.ok) {
       data = await collection.json<PublicServerCollection>();
+
+      if (!highlightedId) {
+        data.query = route.query;
+      }
 
       if (highlightedId && !data.items.some((server) => server.publicId === highlightedId)) {
         if (data.totalPages === 1) {
@@ -362,11 +417,11 @@ async function serveDirectoryPage(
       return renderNotFoundPage(request, env);
     }
 
-    canonicalPath = publicServerPermalinkPath(server.name, highlightedId);
+    canonicalPathname = publicServerPermalinkPath(server.name, highlightedId);
 
-    if (url.pathname !== canonicalPath) {
+    if (url.pathname !== canonicalPathname) {
       const redirect = new URL(url);
-      redirect.pathname = canonicalPath;
+      redirect.pathname = canonicalPathname;
 
       // A listing can be renamed again, so browsers must resolve aliases on each visit
       return new Response(null, {
@@ -377,7 +432,11 @@ async function serveDirectoryPage(
   }
 
   const response = await fetchAsset(request, url, env, "/servers.html");
-  const canonical = new URL(canonicalPath, url);
+  const canonical = new URL(canonicalPathname, url);
+
+  if (!highlightedId && route.query) {
+    canonical.searchParams.set("q", route.query);
+  }
 
   if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) {
     return response;
@@ -423,14 +482,24 @@ function rewriteDirectoryMetadata(
   data: PublicServerCollection | null,
   highlightedId?: number
 ): Response {
+  const highlightedServer = highlightedId && data
+    ? data.items.find((item) => item.publicId === highlightedId) ?? null
+    : null;
   const statusLabel = route.status === "all" ? "All" : route.status === "offline" ? "Offline" : "Online";
+  const hasActiveFilters = route.status !== "online" || route.sort !== "newest" || Boolean(route.region || route.language || route.query);
   const pageLabel = route.page > 1 ? ` - Page ${route.page}` : "";
   const titlePrefix = route.status === "online" ? "Servers" : `${statusLabel} Servers`;
-  const title = `${titlePrefix}${pageLabel} | KingdomsX`;
-  const description =
-    route.page > 1
+  const title = highlightedServer
+    ? `${highlightedServer.name} | KingdomsX Servers`
+    : `${titlePrefix}${pageLabel} | KingdomsX`;
+  const description = highlightedServer
+    ? permalinkMetaDescription(highlightedServer)
+    : route.page > 1
       ? `${SERVER_DIRECTORY_DESCRIPTION} Page ${route.page}.`
       : SERVER_DIRECTORY_DESCRIPTION;
+  const imageAlt = highlightedServer
+    ? `${highlightedServer.name} on KingdomsX Servers`
+    : "KingdomsX plugin banner";
   const headers = new Headers(response.headers);
 
   // Remove length and validator headers because HTMLRewriter changes the body
@@ -438,7 +507,7 @@ function rewriteDirectoryMetadata(
   headers.delete("ETag");
   headers.delete("Last-Modified");
   headers.set("Link", `<${canonicalUrl}>; rel="canonical"`);
-  const robots = response.ok && !highlightedId && route.status === "online" && route.sort === "newest" && !route.region
+  const robots = response.ok && !highlightedId && route.status === "online" && route.sort === "newest" && !route.region && !route.language && !route.query
     ? "index, follow, max-image-preview:large"
     : "noindex, follow";
   headers.set("X-Robots-Tag", robots);
@@ -459,7 +528,7 @@ function rewriteDirectoryMetadata(
     "isPartOf": { "@id": `${directoryOrigin}/#website` },
     "about": { "@id": `https://${APEX_HOST}/#software` },
     "inLanguage": "en"
-  });
+  }).replace(/</g, "\\u003c");
 
   return new HTMLRewriter()
     .on("title", new TextContentHandler(title))
@@ -472,9 +541,11 @@ function rewriteDirectoryMetadata(
     .on('meta[name="robots"], meta[name="googlebot"]', new AttributeHandler("content", robots))
     .on('meta[property="og:description"]', new AttributeHandler("content", description))
     .on('meta[name="twitter:description"]', new AttributeHandler("content", description))
+    .on('meta[property="og:image:alt"]', new AttributeHandler("content", imageAlt))
+    .on('meta[name="twitter:image:alt"]', new AttributeHandler("content", imageAlt))
     .on(
       'script[data-structured-data="webpage"]',
-      new TextContentHandler(webPageStructuredData)
+      new ScriptContentHandler(webPageStructuredData)
     )
     .on('[data-server-list]', {
       element(element) {
@@ -494,7 +565,7 @@ function rewriteDirectoryMetadata(
     .on('[data-server-filter]', {
       element(element) {
         const filter = element.getAttribute("data-server-filter") as DirectoryStatus;
-        element.setAttribute("href", directoryPath(filter, 1, route.sort, "", route.region));
+        element.setAttribute("href", directoryPath(filter, 1, route.sort, "", route.region, route.language, route.query).replaceAll("&", "&amp;"));
         element.setAttribute("class", `btn btn-site${filter === route.status ? " is-active" : ""}`);
 
         if (filter === route.status) {
@@ -504,22 +575,20 @@ function rewriteDirectoryMetadata(
         }
       }
     })
-    .on('[data-server-sort] option', {
+    .on('[data-server-sort] option', new SelectedOptionHandler(route.sort))
+    .on('[data-server-region] option', new SelectedOptionHandler(route.region))
+    .on('[data-server-language] option', new SelectedOptionHandler(route.language))
+    .on('[data-server-reset]', {
       element(element) {
-        if (element.getAttribute("value") === route.sort) {
-          element.setAttribute("selected", "");
-        } else {
-          element.removeAttribute("selected");
-        }
+        element.setAttribute("href", directoryPath("online", 1));
+        setElementHidden(element, !hasActiveFilters);
       }
     })
-    .on('[data-server-region] option', {
+    .on('[data-server-search]', new AttributeHandler("value", route.query))
+    .on('[data-server-search-clear]', {
       element(element) {
-        if (element.getAttribute("value") === route.region) {
-          element.setAttribute("selected", "");
-        } else {
-          element.removeAttribute("selected");
-        }
+        element.setAttribute("href", directoryPath(route.status, 1, route.sort, "", route.region, route.language).replaceAll("&", "&amp;"));
+        setElementHidden(element, !route.query);
       }
     })
     .on('[data-server-sort-form]', new AttributeHandler("action", directoryPath(route.status, 1)))
@@ -533,6 +602,18 @@ function rewriteDirectoryMetadata(
     );
 }
 
+class SelectedOptionHandler implements HTMLRewriterElementContentHandlers {
+  constructor(private readonly value: string) {}
+
+  element(element: Element): void {
+    if (element.getAttribute("value") === this.value) {
+      element.setAttribute("selected", "");
+    } else {
+      element.removeAttribute("selected");
+    }
+  }
+}
+
 class AttributeHandler implements HTMLRewriterElementContentHandlers {
   constructor(
     private readonly attribute: string,
@@ -540,7 +621,7 @@ class AttributeHandler implements HTMLRewriterElementContentHandlers {
   ) {}
 
   element(element: Element): void {
-    element.setAttribute(this.attribute, this.value);
+    element.setAttribute(this.attribute, this.value.replaceAll("&", "&amp;"));
   }
 }
 
@@ -550,6 +631,53 @@ class TextContentHandler implements HTMLRewriterElementContentHandlers {
   element(element: Element): void {
     element.setInnerContent(this.value);
   }
+}
+
+class ScriptContentHandler implements HTMLRewriterElementContentHandlers {
+  constructor(private readonly value: string) {}
+
+  element(element: Element): void {
+    element.setInnerContent(this.value, { html: true });
+  }
+}
+
+function setElementHidden(element: Element, hidden: boolean): void {
+  if (hidden) {
+    element.setAttribute("hidden", "");
+  } else {
+    element.removeAttribute("hidden");
+  }
+}
+
+function permalinkMetaDescription(server: PublicServer): string {
+  const parts = [server.description];
+
+  if (server.address) {
+    parts.push(`IP: ${server.address}`);
+  }
+
+  if (server.regions.length) {
+    parts.push(serverRegionsLabel(server.regions));
+  }
+
+  if (server.languages.length) {
+    parts.push(serverLanguagesLabel(server.languages));
+  }
+
+  if (server.status.checkedAt && !server.status.stale) {
+    if (server.status.online) {
+      const { playersOnline, playersMax } = server.status;
+      const players = playersOnline === null
+        ? ""
+        : playersMax === null ? ` (${playersOnline} online)` : ` (${playersOnline}/${playersMax})`;
+
+      parts.push(`Online${players}`);
+    } else {
+      parts.push("Offline");
+    }
+  }
+
+  return parts.join(" \u00B7 ");
 }
 
 async function renderNotFoundPage(

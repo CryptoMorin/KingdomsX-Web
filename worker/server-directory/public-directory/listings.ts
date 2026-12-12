@@ -16,7 +16,12 @@ import type {
 import { clampInt, publicJson } from "../core/http";
 import { optionalUrl } from "../core/network-validation";
 import { parseStoredServerLanguages, parseStoredServerRegions } from "../core/listing-fields";
-import { normalizeServerRegionFilter } from "../../../src/server-listing-metadata";
+import {
+  asciiLowerCase,
+  normalizeServerLanguageFilter,
+  normalizeServerRegionFilter,
+  normalizeServerSearchQuery
+} from "../../../src/server-listing-metadata";
 import { publicApiRateLimit, rateLimitResponse } from "../core/rate-limit";
 import { logWarn } from "../core/runtime";
 import { safeParseSocialLinks } from "../core/social-links";
@@ -79,7 +84,7 @@ export function loadPublicPermalinkPage(
   publicId: number
 ): Promise<Response> {
   const { request, url, env, executionCtx } = context;
-  const key = new Request(new URL(`/__cache/server-directory/permalink/${publicId}`, url));
+  const key = new Request(publicProjectionCacheUrl(`/__cache/server-directory/permalink/${publicId}`, url));
   const cacheRequest = new Request(request.url, { headers: request.headers });
 
   return cachedPublicJson(cacheRequest, key, env, executionCtx, async () => {
@@ -97,6 +102,8 @@ export function loadPublicPermalinkPage(
       limit,
       sort: "newest",
       region: "",
+      language: "",
+      query: "",
       total: result.counts.all,
       totalPages: Math.max(1, Math.ceil(result.counts.all / limit)),
       counts: result.counts
@@ -117,13 +124,16 @@ async function listPublicServers(url: URL, env: DirectoryRequestContext["env"]):
   const status = parseStatusFilter(url.searchParams.get("status"));
   const sort = parsePublicSort(url.searchParams.get("sort"));
   const region = normalizeServerRegionFilter(url.searchParams.get("region"));
-  const counts = await publicStatusCounts(env, region);
+  const language = normalizeServerLanguageFilter(url.searchParams.get("language"));
+  const query = asciiLowerCase(normalizeServerSearchQuery(url.searchParams.get("q")));
+  const filters = { region, language, query };
+  const counts = await publicStatusCounts(env, filters);
   const total = counts[status];
   const totalPages = Math.max(1, Math.ceil(total / limit));
   const rows =
     page > totalPages
       ? []
-      : await listPublicServerRows(env, status, sort, limit, (page - 1) * limit, region);
+      : await listPublicServerRows(env, status, sort, limit, (page - 1) * limit, filters);
 
   return publicJson({
     items: rows.map(toPublicServer),
@@ -131,6 +141,8 @@ async function listPublicServers(url: URL, env: DirectoryRequestContext["env"]):
     limit,
     sort,
     region,
+    language,
+    query,
     total,
     totalPages,
     counts
@@ -267,9 +279,19 @@ function publicServersCacheKey(url: URL): Request {
   normalized.searchParams.set("sort", parsePublicSort(url.searchParams.get("sort")));
   normalized.searchParams.set("status", parseStatusFilter(url.searchParams.get("status")));
   const region = normalizeServerRegionFilter(url.searchParams.get("region"));
+  const language = normalizeServerLanguageFilter(url.searchParams.get("language"));
+  const query = asciiLowerCase(normalizeServerSearchQuery(url.searchParams.get("q")));
 
   if (region) {
     normalized.searchParams.set("region", region);
+  }
+
+  if (language) {
+    normalized.searchParams.set("language", language);
+  }
+
+  if (query) {
+    normalized.searchParams.set("q", query);
   }
 
   return new Request(normalized.toString(), { method: "GET" });
@@ -291,8 +313,8 @@ function publicServerCacheKey(url: URL, slug: string): Request {
 
 function publicProjectionCacheUrl(path: string, url: URL): URL {
   const normalized = new URL(path, url);
-  // Older cached public projections have no numeric listing ID
-  normalized.searchParams.set("projection", "2");
+  // Bump projection version when public listing response fields change
+  normalized.searchParams.set("projection", "3");
   return normalized;
 }
 

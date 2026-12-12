@@ -462,6 +462,44 @@ h3 {
   backdrop-filter: blur(0.35rem);
 }
 
+.comparison-tooltip {
+  --bs-tooltip-bg: rgba(8, 14, 22, 0.95);
+  --bs-tooltip-color: #fff1dc;
+  --bs-tooltip-opacity: 1;
+  --bs-tooltip-border-radius: 0.375rem;
+  --bs-tooltip-padding-x: 0.7rem;
+  --bs-tooltip-padding-y: 0.5rem;
+  font-family: var(--bs-body-font-family);
+}
+
+.comparison-tooltip .tooltip-inner {
+  border: 0.0625rem solid rgba(251, 176, 59, 0.3);
+  color: #fff1dc;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.comparison-tooltip.bs-tooltip-auto[data-popper-placement^="top"] .tooltip-arrow::before,
+.comparison-tooltip.bs-tooltip-top .tooltip-arrow::before {
+  border-top-color: rgba(8, 14, 22, 0.95);
+}
+
+.comparison-tooltip.bs-tooltip-auto[data-popper-placement^="bottom"] .tooltip-arrow::before,
+.comparison-tooltip.bs-tooltip-bottom .tooltip-arrow::before {
+  border-bottom-color: rgba(8, 14, 22, 0.95);
+}
+
+.comparison-tooltip.bs-tooltip-auto[data-popper-placement^="left"] .tooltip-arrow::before,
+.comparison-tooltip.bs-tooltip-start .tooltip-arrow::before {
+  border-left-color: rgba(8, 14, 22, 0.95);
+}
+
+.comparison-tooltip.bs-tooltip-auto[data-popper-placement^="right"] .tooltip-arrow::before,
+.comparison-tooltip.bs-tooltip-end .tooltip-arrow::before {
+  border-right-color: rgba(8, 14, 22, 0.95);
+}
+
 .surface-lift {
   transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease, filter 180ms ease;
 }

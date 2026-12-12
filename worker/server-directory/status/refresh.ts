@@ -1,4 +1,4 @@
-import { STATUS_REFRESH_CONCURRENCY, STATUS_STALE_AFTER_MS } from "../config";
+import { OFFLINE_HIDE_AFTER_DAYS, STATUS_REFRESH_CONCURRENCY, STATUS_STALE_AFTER_MS } from "../config";
 import type { DirectoryEnv } from "../contracts";
 import { runD1Batch } from "../core/d1";
 import {
@@ -7,6 +7,7 @@ import {
   logError,
   logWarn,
   mapWithConcurrency,
+  nextMonotonicIso,
   nowIso
 } from "../core/runtime";
 import { fetchServerStatus as fetchStatusSnapshot, type StatusSnapshot } from "./providers";
@@ -58,25 +59,28 @@ export async function refreshStatusRows(
   options: StatusRefreshOptions
 ): Promise<void> {
   await mapWithConcurrency(rows, STATUS_REFRESH_CONCURRENCY, async (row) => {
+    const guard = { serverId: row.id, host: row.normalized_host, port: row.port };
+    const timestamp = nextMonotonicIso(row.checked_at, row.refresh_attempted_at);
+
     try {
       const snapshot = await fetchServerStatus(`${row.normalized_host}:${row.port}`);
-
-      await runD1Batch(
+      const results = await runD1Batch(
         env,
-        statusSnapshotStatements(env, row.id, snapshot, nowIso())
+        statusSnapshotStatements(env, row.id, snapshot, timestamp, guard)
       );
-      await options.afterSuccess?.(env, row.id);
+
+      if (results[0]?.meta.changes) {
+        await options.afterSuccess?.(env, row.id);
+      }
     } catch (error) {
       options.logFailure(options.failureEvent, error, {
         id: row.id,
         address: `${row.normalized_host}:${row.port}`
       });
 
-      const timestamp = nowIso();
-
       await runD1Batch(
         env,
-        statusRefreshFailureStatements(env, row.id, timestamp, errorMessage(error))
+        statusRefreshFailureStatements(env, row.id, timestamp, errorMessage(error), guard)
       );
     }
   });
@@ -84,14 +88,15 @@ export async function refreshStatusRows(
 
 export async function maybeHideOffline(env: DirectoryEnv, serverId: string): Promise<void> {
   const offlineTimestamp = await offlineSince(env, serverId);
+  const cutoffIso = daysAgoIso(OFFLINE_HIDE_AFTER_DAYS);
 
-  if (!offlineTimestamp || offlineTimestamp > daysAgoIso(14)) {
+  if (!offlineTimestamp || offlineTimestamp > cutoffIso) {
     return;
   }
 
   const timestamp = nowIso();
 
-  await runD1Batch(env, autoHideOfflineStatements(env, serverId, timestamp));
+  await runD1Batch(env, autoHideOfflineStatements(env, serverId, cutoffIso, timestamp));
 }
 
 export function isStatusStale(value: string | null): boolean {

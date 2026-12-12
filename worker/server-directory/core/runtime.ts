@@ -55,6 +55,23 @@ function logPayload(
 }
 
 export const nowIso = () => new Date().toISOString();
+export function nextMonotonicIso(...previous: Array<string | null | undefined>): string {
+  let nextMs = Date.now();
+
+  for (const value of previous) {
+    if (!value) {
+      continue;
+    }
+
+    const parsed = Date.parse(value);
+
+    if (!Number.isNaN(parsed)) {
+      nextMs = Math.max(nextMs, parsed + 1);
+    }
+  }
+
+  return new Date(nextMs).toISOString();
+}
 export const daysAgoIso = (days: number) =>
   new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 export const msAgoIso = (ms: number) => new Date(Date.now() - ms).toISOString();

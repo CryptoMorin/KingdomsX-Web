@@ -18,7 +18,8 @@ const PENDING_CHALLENGE_COLUMNS = CHALLENGE_COLUMNS.replace(
 export function getOwnedVerificationContext(env: DirectoryEnv, ownerAccountId: string) {
   return env.DB.prepare(
     `
-    SELECT s.status, s.updated_at, rejection.created_at AS rejected_at, rejection.reason_code AS rejection_reason_code
+    SELECT s.status, s.updated_at, s.name, s.normalized_host, s.port,
+      rejection.created_at AS rejected_at, rejection.reason_code AS rejection_reason_code
     FROM servers s
     LEFT JOIN moderation_events rejection ON rejection.id = (
       SELECT me.id FROM moderation_events me
@@ -33,6 +34,9 @@ export function getOwnedVerificationContext(env: DirectoryEnv, ownerAccountId: s
     .first<{
       status: ServerState;
       updated_at: string;
+      name: string;
+      normalized_host: string;
+      port: number;
       rejected_at: string | null;
       rejection_reason_code: string | null;
     }>();

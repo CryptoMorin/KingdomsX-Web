@@ -286,12 +286,16 @@ UPDATE servers
 SET regions_json = CASE id
       WHEN 'local-hypixel' THEN '["na-east"]'
       WHEN 'local-cubecraft' THEN '["eu-west","na-east"]'
+      WHEN 'local-minehut' THEN '["na-central"]'
+      WHEN 'local-wynncraft' THEN '["na-east","eu-central"]'
       ELSE '["eu-west"]'
     END,
     languages_json = CASE id
-      WHEN 'local-hypixel' THEN '["English"]'
-      WHEN 'local-cubecraft' THEN '["English","Dutch"]'
-      WHEN 'local-pending-1' THEN '["English","日本語"]'
+      WHEN 'local-hypixel' THEN '["en"]'
+      WHEN 'local-cubecraft' THEN '["en","nl"]'
+      WHEN 'local-wynncraft' THEN '["en","de","fr"]'
+      WHEN 'local-earthmc' THEN '["en","es","pt"]'
+      WHEN 'local-pending-1' THEN '["en","ja"]'
       ELSE '[]'
     END
 WHERE id LIKE 'local-%';

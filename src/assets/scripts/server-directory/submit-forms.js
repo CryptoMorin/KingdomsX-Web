@@ -1,14 +1,11 @@
 import { Dropdown, Tooltip } from "bootstrap";
-import {
-  comparableServerLanguages,
-  comparableServerRegions,
-} from "../../../server-listing-metadata";
+import { comparableListingCodes } from "../../../server-listing-metadata";
 import {
   createSkeletonBlock,
   readSocialFormValues,
   readSocialValues,
 } from "./ui.js";
-import { publicDetailsPayload, readLanguagesInput } from "./listing-detail-fields.js";
+import { publicDetailsPayload } from "./listing-detail-fields.js";
 
 export const createSubmitFormKit = ({
   root,
@@ -300,8 +297,8 @@ export const createSubmitFormKit = ({
 
   const publicSnapshot = (item) => ({
     description: comparableValue(item?.description),
-    regions: comparableServerRegions(item?.regions ?? []),
-    languages: comparableServerLanguages(item?.languages ?? []),
+    regions: comparableListingCodes(item?.regions ?? []),
+    languages: comparableListingCodes(item?.languages ?? []),
     websiteUrl: comparableValue(item?.websiteUrl),
     ...readSocialValues(item),
   });
@@ -311,8 +308,8 @@ export const createSubmitFormKit = ({
 
     return {
       description: comparableValue(formData.get("description")),
-      regions: comparableServerRegions(formData.getAll("regions")),
-      languages: comparableServerLanguages(readLanguagesInput(formData.get("languages"))),
+      regions: comparableListingCodes(formData.getAll("regions")),
+      languages: comparableListingCodes(formData.getAll("languages")),
       websiteUrl: comparableValue(formData.get("websiteUrl")),
       ...readSocialFormValues(formData, comparableValue),
     };
@@ -555,6 +552,10 @@ export const createSubmitFormKit = ({
       return "Resubmit for Review";
     }
 
+    if (mode === "restore") {
+      return "Restore Listing";
+    }
+
     return "Save Changes";
   };
 
@@ -562,7 +563,7 @@ export const createSubmitFormKit = ({
     initTooltips,
     disposeControls: () => {
       disposeTooltips();
-      root.querySelectorAll("[data-server-regions-toggle]").forEach((toggle) => Dropdown.getInstance(toggle)?.dispose());
+      root.querySelectorAll("[data-server-regions-toggle], [data-server-languages-toggle]").forEach((toggle) => Dropdown.getInstance(toggle)?.dispose());
     },
     statePanel,
     createSubmitNotice,

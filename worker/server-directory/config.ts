@@ -33,6 +33,7 @@ export const STATUS_REFRESH_BATCH_LIMIT = 12;
 export const STATUS_REFRESH_CONCURRENCY = 5;
 export const STATUS_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
 export const STATUS_STALE_AFTER_MS = 30 * 60 * 1000;
+export const OFFLINE_HIDE_AFTER_DAYS = 14;
 export const TURNSTILE_TIMEOUT_MS = 8_000;
 export const TURNSTILE_ACTION = "server-submit";
 export const TURNSTILE_HOSTNAME = "servers.kingdomsx.com";

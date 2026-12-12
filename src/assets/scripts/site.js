@@ -38,5 +38,5 @@ if (document.getElementById("hero-particles")) {
 }
 
 if (document.querySelector("[data-server-list]")) {
-  import("./server-directory/listings.js");
+  import("./server-directory/listings.js").then(({ initServerLists }) => initServerLists());
 }

@@ -1,6 +1,6 @@
 import type { DiscordReviewSubmissionRow, DiscordServerRow } from "../contracts";
 import { publicServerPermalink } from "../../../src/server-listing-permalink";
-import { serverRegionsLabel } from "../../../src/server-listing-metadata";
+import { serverLanguagesLabel, serverRegionsLabel } from "../../../src/server-listing-metadata";
 import { parseStoredServerLanguages, parseStoredServerRegions } from "../core/listing-fields";
 import { safeParseSocialLinks } from "../core/social-links";
 
@@ -223,7 +223,7 @@ function buildDiscordListingMessage(
   if (server.languages.length) {
     fields.push({
       name: server.languages.length > 1 ? "Server languages" : "Server language",
-      value: server.languages.map(escapeDiscordMarkdown).join(", "),
+      value: escapeDiscordMarkdown(serverLanguagesLabel(server.languages)),
       inline: true
     });
   }

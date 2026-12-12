@@ -1,4 +1,4 @@
-import { isRejectionReasonCode, NO_STORE_JSON_HEADERS } from "../config";
+import { isRejectionReasonCode, NO_STORE_JSON_HEADERS, OFFLINE_HIDE_AFTER_DAYS } from "../config";
 import type {
   AdminServerRow,
   AdminSort,
@@ -8,7 +8,7 @@ import type {
 import { discordAvatarUrl } from "../auth/submitter-sessions";
 import { runD1Batch } from "../core/d1";
 import { clampInt, json, readJsonObject, stringField } from "../core/http";
-import { logError, nowIso } from "../core/runtime";
+import { logError, nextMonotonicIso, nowIso } from "../core/runtime";
 import { handleAdminDiscordAction } from "../discord/public-listings";
 import { discordEmbedJobStatement, discordReviewStatusJobStatement, getDiscordReviewDeletionSnapshot } from "../discord/outbox";
 import { scheduleDiscordDeliveryProcessing } from "../discord/delivery";
@@ -27,6 +27,7 @@ import {
   getDeletionTarget,
   getModerationTarget,
   getStatusRefreshTarget,
+  hasModerationEvent,
   listAdminServers,
   manualRefreshStatements,
   moderationTransitionStatements
@@ -175,6 +176,7 @@ async function refreshOneServer(
     return json({ error: "Server not found." }, 404, NO_STORE_JSON_HEADERS);
   }
 
+  const timestamp = nextMonotonicIso(row.checked_at, row.refresh_attempted_at);
   let snapshot: StatusSnapshot;
 
   try {
@@ -183,14 +185,34 @@ async function refreshOneServer(
     logError("status.manual_refresh_failed", error, { id });
 
     return json(
-      { error: "Server status verification is temporarily unavailable." },
+      { error: "We couldn’t check the server’s status. Try again in a bit." },
       503,
       NO_STORE_JSON_HEADERS
     );
   }
 
-  const timestamp = nowIso();
-  await runD1Batch(env, manualRefreshStatements(env, id, actor, notes, snapshot, timestamp));
+  const eventId = crypto.randomUUID();
+  const guard = { serverId: id, host: row.normalized_host, port: row.port };
+
+  const results = await runD1Batch(
+    env,
+    manualRefreshStatements(env, id, actor, notes, snapshot, timestamp, eventId, guard)
+  );
+
+  if (!results[0]?.meta.changes && !(await hasModerationEvent(env, eventId))) {
+    const current = await getAdminServer(env, id);
+
+    if (!current) {
+      return json({ error: "Server not found." }, 404, NO_STORE_JSON_HEADERS);
+    }
+
+    return json(
+      { error: "The listing changed during the status check. Reload and try again." },
+      409,
+      NO_STORE_JSON_HEADERS
+    );
+  }
+
   await maybeHideOffline(env, id);
 
   const refreshed = await getAdminServer(env, id);
@@ -251,6 +273,70 @@ async function updateListingDetails(
   return json({ ok: true, item: refreshed ? toAdminServer(refreshed) : null }, 200, NO_STORE_JSON_HEADERS);
 }
 
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+function buildCheckHealth(row: AdminServerRow) {
+  const failingChecks = row.failure_count ?? 0;
+  const refreshError = row.refresh_error ?? null;
+  const offlineSince = row.offline_since ?? null;
+
+  if (row.online === 1) {
+    return {
+      state: refreshError || failingChecks > 0 ? ("degraded" as const) : ("healthy" as const),
+      failingChecks,
+      refreshError,
+      offlineSince: null,
+      consecutiveOfflineDays: null,
+      daysUntilAutoHide: null,
+      autoHideAt: null,
+      autoHideAfterDays: OFFLINE_HIDE_AFTER_DAYS
+    };
+  }
+
+  if (!row.checked_at) {
+    return {
+      state: refreshError || failingChecks > 0 ? ("degraded" as const) : ("unchecked" as const),
+      failingChecks,
+      refreshError,
+      offlineSince,
+      consecutiveOfflineDays: null,
+      daysUntilAutoHide: null,
+      autoHideAt: null,
+      autoHideAfterDays: OFFLINE_HIDE_AFTER_DAYS
+    };
+  }
+
+  const offlineMs = offlineSince ? Date.parse(offlineSince) : NaN;
+  const cutoffMs = OFFLINE_HIDE_AFTER_DAYS * MS_PER_DAY;
+  const tracksAutoHide = row.status === "approved";
+  let consecutiveOfflineDays: number | null = 0;
+  let daysUntilAutoHide: number | null = tracksAutoHide ? OFFLINE_HIDE_AFTER_DAYS : null;
+  let autoHideAt: string | null = null;
+
+  if (offlineSince && Number.isFinite(offlineMs)) {
+    const elapsedMs = Math.max(0, Date.now() - offlineMs);
+    const remainingMs = Math.max(0, cutoffMs - elapsedMs);
+
+    consecutiveOfflineDays = Math.floor(elapsedMs / MS_PER_DAY);
+    daysUntilAutoHide = tracksAutoHide ? Math.ceil(remainingMs / MS_PER_DAY) : null;
+    autoHideAt = tracksAutoHide ? new Date(offlineMs + cutoffMs).toISOString() : null;
+  } else if (offlineSince) {
+    consecutiveOfflineDays = null;
+    daysUntilAutoHide = null;
+  }
+
+  return {
+    state: "offline" as const,
+    failingChecks,
+    refreshError,
+    offlineSince,
+    consecutiveOfflineDays,
+    daysUntilAutoHide,
+    autoHideAt,
+    autoHideAfterDays: OFFLINE_HIDE_AFTER_DAYS
+  };
+}
+
 export function toAdminServer(row: AdminServerRow) {
   const discordEmbedState = row.discord_job_last_error_code
     ? "failed"
@@ -274,6 +360,7 @@ export function toAdminServer(row: AdminServerRow) {
     offlineSince: row.offline_since,
     refreshAttemptedAt: row.refresh_attempted_at,
     refreshError: row.refresh_error,
+    checkHealth: buildCheckHealth(row),
     submission: {
       contact: row.submission_contact,
       verificationEvidence: row.submission_verification_evidence,

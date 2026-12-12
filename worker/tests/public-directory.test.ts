@@ -8,7 +8,7 @@ import {
   api,
   jsonApi,
   updatePublicDetails,
-  stubFetch,
+  stubStatusProvider,
   seedOwnedServer
 } from "../test-support/directory";
 
@@ -44,7 +44,7 @@ describe("Public server APIs", () => {
   });
 
   it("restores the public cache policy when Cloudflare changes cached response headers", async () => {
-    const cacheKey = new Request("https://servers.kingdomsx.com/api/servers/cached-policy?projection=2");
+    const cacheKey = new Request("https://servers.kingdomsx.com/api/servers/cached-policy?projection=3");
     const cachedResponse = Response.json({ item: null }, {
       status: 404,
       headers: { "cache-control": "public, max-age=14400", "access-control-allow-origin": "*" }
@@ -64,13 +64,7 @@ describe("Public server APIs", () => {
   it("returns the owner's Discord display name and username in public listings", async () => {
     await seedSubmitter("public-owner");
     await seedOwnedServer("public-owner");
-    stubFetch(async () =>
-      Response.json({
-        online: true,
-        players: { online: 1, max: 20 },
-        version: "26.2"
-      })
-    );
+    stubStatusProvider();
 
     const response = await api("/api/servers/server-public-owner");
 
@@ -104,19 +98,19 @@ describe("Public server APIs", () => {
     const changed = await updatePublicDetails(cookie, {
       description: "A sufficiently long server description for testing.",
       regions: ["eu-central", "eu-west"],
-      languages: [" English ", "Deutsch", "english", "日本語"]
+      languages: [" EN ", "de", "en", "fil"]
     });
 
     expect(changed.status).toBe(200);
     await expect(changed.json()).resolves.toMatchObject({
-      item: { regions: ["eu-central", "eu-west"], languages: ["English", "Deutsch", "日本語"], reviewStatus: "approved" }
+      item: { regions: ["eu-central", "eu-west"], languages: ["en", "de", "fil"], reviewStatus: "approved" }
     });
 
     const saved = await testEnv.DB.prepare("SELECT updated_at FROM servers WHERE id = 'server-metadata-details'").first<{ updated_at: string }>();
     const unchanged = await updatePublicDetails(cookie, {
       description: "A sufficiently long server description for testing.",
       regions: ["eu-west", "eu-central"],
-      languages: ["日本語", "english", "DEUTSCH"]
+      languages: ["fil", "en", "DE"]
     });
 
     await expect(unchanged.json()).resolves.toMatchObject({ unchanged: true });
@@ -127,16 +121,16 @@ describe("Public server APIs", () => {
     });
 
     await expect(olderClient.json()).resolves.toMatchObject({
-      item: { regions: ["eu-central", "eu-west"], languages: ["English", "Deutsch", "日本語"] }
+      item: { regions: ["eu-central", "eu-west"], languages: ["en", "de", "fil"] }
     });
 
-    stubFetch(async () => Response.json({ online: true, players: { online: 1, max: 20 }, version: "26.2" }));
+    stubStatusProvider();
 
     for (const path of ["/api/servers/server-metadata-details", "/api/servers", "/api/servers/recent"]) {
       const response = await api(path);
       const body = await response.json<{ item?: unknown; items?: unknown[] }>();
 
-      expect(body.item ?? body.items?.[0]).toMatchObject({ regions: ["eu-central", "eu-west"], languages: ["English", "Deutsch", "日本語"] });
+      expect(body.item ?? body.items?.[0]).toMatchObject({ regions: ["eu-central", "eu-west"], languages: ["en", "de", "fil"] });
     }
 
     const cleared = await updatePublicDetails(cookie, {
@@ -150,13 +144,13 @@ describe("Public server APIs", () => {
   it.each([
     { regions: ["unsupported"] },
     { regions: "eu-west" },
-    { languages: "English" },
+    { languages: "en" },
     { languages: [false] },
     { languages: ["English\u0000"] },
-    { languages: ["Chinese, Simplified"] },
+    { languages: ["English"] },
+    { languages: ["unsupported"] },
     { languages: [""] },
-    { languages: ["a".repeat(41)] },
-    { languages: Array.from({ length: 11 }, (_, index) => `Language ${index}`) }
+    { languages: Array.from({ length: 11 }, (_, index) => ["en", "de", "fr", "es", "ja", "ko", "nl", "pl", "pt", "ru", "tr"][index]) }
   ])("rejects malformed listing metadata %j before saving", async (metadata) => {
     const cookie = await seedSubmitter("invalid-metadata");
 
@@ -279,5 +273,128 @@ describe("Public server APIs", () => {
     const invalid = await api("/api/servers?region=unsupported", {}, createExecutionContext());
     expect(invalid.headers.get("x-kingdomsx-cache")).toBe("HIT");
     await expect(invalid.json()).resolves.toMatchObject({ region: "", total: 1 });
+  });
+
+  it("filters by language and keyword search across fields, escaping LIKE wildcards", async () => {
+    const timestamp = new Date().toISOString();
+
+    for (const [suffix, name, description, host, version, languages, online] of [
+      ["search-one", "Kingdoms 100% Real", "Friendly survival kingdoms community with custom dungeons.", "play.alpha-realm.net", "Paper 1.21.4", ["en", "de"], 1],
+      ["search-two", "TerraCraft_Hub", "Competitive nations and seasonal war events.", "play.terra-realm.net", "Purpur 1.20.6", ["ja", "en"], 0],
+      ["search-three", "NordicRealm", "Town building with 1000 players at NordicHub.", "play.nordic.net", "Paper 1.21.4", ["sv"], 1]
+    ] as const) {
+      await seedSubmitter(suffix);
+      await seedOwnedServer(suffix);
+      await testEnv.DB.prepare("UPDATE servers SET name = ?, description = ?, normalized_host = ?, languages_json = ? WHERE id = ?")
+        .bind(name, description, host, JSON.stringify(languages), `server-${suffix}`).run();
+      await testEnv.DB.prepare("INSERT INTO server_status (server_id, online, version_name, checked_at, refresh_attempted_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(`server-${suffix}`, online, version, timestamp, timestamp).run();
+    }
+
+    const byLang = await api("/api/servers?language=en&status=all&sort=name");
+    await expect(byLang.json()).resolves.toMatchObject({
+      language: "en",
+      total: 2,
+      counts: { all: 2, online: 1, offline: 1 },
+      items: [{ name: "Kingdoms 100% Real" }, { name: "TerraCraft_Hub" }]
+    });
+
+    const byVersionAndToken = await api("/api/servers?q=paper+nordic&status=all");
+    await expect(byVersionAndToken.json()).resolves.toMatchObject({
+      query: "paper nordic",
+      total: 1,
+      items: [{ name: "NordicRealm" }]
+    });
+
+    const byHost = await api("/api/servers?q=terra-realm&status=all");
+    await expect(byHost.json()).resolves.toMatchObject({
+      total: 1,
+      items: [{ name: "TerraCraft_Hub" }]
+    });
+
+    await seedSubmitter("search-port");
+    await seedOwnedServer("search-port");
+    await testEnv.DB.prepare(
+      "UPDATE servers SET name = 'CustomPort', normalized_host = 'play.custom-port.net', port = 25566 WHERE id = 'server-search-port'"
+    ).run();
+    await testEnv.DB.prepare(
+      "INSERT INTO server_status (server_id, online, checked_at, refresh_attempted_at) VALUES ('server-search-port', 1, ?, ?)"
+    ).bind(timestamp, timestamp).run();
+
+    const byCustomAddress = await api("/api/servers?q=play.custom-port.net%3A25566&status=all");
+    await expect(byCustomAddress.json()).resolves.toMatchObject({
+      total: 1,
+      items: [{ name: "CustomPort", address: "play.custom-port.net:25566" }]
+    });
+
+    const defaultPortHidden = await api("/api/servers?q=25565&status=all");
+    await expect(defaultPortHidden.json()).resolves.toMatchObject({
+      total: 0,
+      items: []
+    });
+
+    const wildcardPercent = await api("/api/servers?q=100%25&status=all");
+    await expect(wildcardPercent.json()).resolves.toMatchObject({
+      total: 1,
+      items: [{ name: "Kingdoms 100% Real" }]
+    });
+
+    const wildcardUnderscore = await api("/api/servers?q=_Hub&status=all");
+    await expect(wildcardUnderscore.json()).resolves.toMatchObject({
+      total: 1,
+      items: [{ name: "TerraCraft_Hub" }]
+    });
+
+    const firstSearchCtx = createExecutionContext();
+    const firstSearch = await api("/api/servers?language=JA&q=Nations", {}, firstSearchCtx);
+    expect(firstSearch.headers.get("x-kingdomsx-cache")).toBe("MISS");
+    await expect(firstSearch.json()).resolves.toMatchObject({
+      language: "ja",
+      query: "nations",
+      counts: { all: 1, online: 0, offline: 1 }
+    });
+    await waitOnExecutionContext(firstSearchCtx);
+
+    const secondSearch = await api("/api/servers?language=ja&q=%20nations%20", {}, createExecutionContext());
+    expect(secondSearch.headers.get("x-kingdomsx-cache")).toBe("HIT");
+    await expect(secondSearch.json()).resolves.toMatchObject({
+      language: "ja",
+      query: "nations",
+      counts: { all: 1, online: 0, offline: 1 }
+    });
+  });
+
+  it("isolates non-ASCII search case variants in cache and deduplicates ASCII mixed-case tokens", async () => {
+    const timestamp = new Date().toISOString();
+
+    for (const [suffix, name, description] of [
+      ["case-upper", "Étoile Realm", "Alpha survival guilds trading dungeons."],
+      ["case-lower", "étoile Realm", "Alpha survival guilds trading towns."]
+    ] as const) {
+      await seedSubmitter(suffix);
+      await seedOwnedServer(suffix);
+      await testEnv.DB.prepare("UPDATE servers SET name = ?, description = ? WHERE id = ?")
+        .bind(name, description, `server-${suffix}`).run();
+      await testEnv.DB.prepare("INSERT INTO server_status (server_id, online, checked_at, refresh_attempted_at) VALUES (?, 1, ?, ?)")
+        .bind(`server-${suffix}`, timestamp, timestamp).run();
+    }
+
+    const upperCtx = createExecutionContext();
+    const upper = await api("/api/servers?q=%C3%89toile", {}, upperCtx);
+    expect(upper.headers.get("x-kingdomsx-cache")).toBe("MISS");
+    await expect(upper.json()).resolves.toMatchObject({ query: "Étoile", total: 1, items: [{ name: "Étoile Realm" }] });
+    await waitOnExecutionContext(upperCtx);
+
+    const lowerCtx = createExecutionContext();
+    const lower = await api("/api/servers?q=%C3%A9toile", {}, lowerCtx);
+    expect(lower.headers.get("x-kingdomsx-cache")).toBe("MISS");
+    await expect(lower.json()).resolves.toMatchObject({ query: "étoile", total: 1, items: [{ name: "étoile Realm" }] });
+    await waitOnExecutionContext(lowerCtx);
+
+    const dedupTokens = await api("/api/servers?q=Alpha+alpha+survival+guilds+trading+dungeons");
+    await expect(dedupTokens.json()).resolves.toMatchObject({
+      total: 1,
+      items: [{ name: "Étoile Realm" }]
+    });
   });
 });

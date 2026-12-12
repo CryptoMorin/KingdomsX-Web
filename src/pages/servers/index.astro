@@ -4,8 +4,9 @@ import Header from "../../components/Header.astro";
 import Footer from "../../components/Footer.astro";
 import SectionOrnament from "../../components/SectionOrnament.astro";
 import ServerCardSkeletons from "../../components/ServerCardSkeletons.astro";
+import ServerFiltersModal from "../../components/ServerFiltersModal.astro";
 import { SITE } from "../../config";
-import { SERVER_REGIONS } from "../../server-listing-metadata";
+import { SERVER_LANGUAGES, SERVER_REGIONS, SERVER_SEARCH_MAX_LENGTH, SERVER_SORT_OPTIONS } from "../../server-listing-metadata";
 import "../../assets/styles/server-cards.css";
 import "../../assets/styles/server-directory.css";
 
@@ -42,38 +43,70 @@ const pageDescription = "Browse public servers running KingdomsX, whether you wa
             <p class="section-kicker mx-auto">{pageDescription}</p>
           </div>
 
-          <div class="servers-toolbar d-flex flex-column flex-lg-row align-items-lg-center justify-content-between gap-3">
-            <div class="servers-browser-controls d-flex flex-wrap flex-lg-nowrap align-items-stretch justify-content-start gap-2">
-              <div class="servers-filter btn-group" role="group" aria-label="Filter servers by status" data-server-filters>
+          <div class="servers-toolbar position-relative z-3 d-flex flex-column flex-lg-row flex-lg-wrap align-items-stretch align-items-lg-center gap-3 gap-lg-2">
+            <div class="servers-browser-controls d-flex flex-wrap align-items-stretch align-items-lg-center gap-2 min-w-0">
+              <div class="servers-filter btn-group flex-shrink-0" role="group" aria-label="Filter servers by status" data-server-filters>
                 <a class="btn btn-site" href={filterUrl("all")} data-server-filter="all">All</a>
                 <a class="btn btn-site is-active" href={filterUrl("online")} data-server-filter="online" aria-current="page">Online</a>
                 <a class="btn btn-site" href={filterUrl("offline")} data-server-filter="offline">Offline</a>
               </div>
-              <div class="servers-region-control d-flex align-items-center">
+              <button
+                class="btn btn-site align-items-center justify-content-center gap-2 flex-grow-1 flex-lg-grow-0"
+                type="button"
+                data-bs-toggle="modal"
+                data-bs-target="#servers-filters-modal"
+                data-server-filters-toggle
+                hidden
+              >
+                <i class="fa-solid fa-sliders servers-toolbar-control-icon" aria-hidden="true"></i>
+                Search &amp; Filters
+                <span class="servers-filters-count" hidden></span>
+              </button>
+              <form class="servers-noscript-controls align-items-stretch gap-2 flex-wrap" method="get" action={filterUrl("online")} data-server-sort-form>
                 <label class="visually-hidden" for="servers-region">Filter servers by region</label>
-                <select class="form-select dark-select h-100" id="servers-region" name="region" form="server-sort-form" data-server-region aria-label="Filter servers by region">
+                <select class="form-select dark-select servers-noscript-select" id="servers-region" name="region" data-server-region aria-label="Filter servers by region">
                   <option value="" selected>All regions</option>
                   {SERVER_REGIONS.map(({ value, label }) => <option value={value}>{label}</option>)}
                 </select>
-              </div>
-              <div class="servers-sort-control d-inline-flex align-items-center position-relative overflow-hidden flex-grow-1 flex-lg-grow-0 flex-shrink-0" data-server-sort-control>
-                <span class="servers-sort-icon d-inline-flex align-items-center justify-content-center flex-shrink-0" aria-hidden="true">
-                  <i class="fa-solid fa-arrow-down-wide-short"></i>
-                </span>
-                <label class="visually-hidden" for="servers-sort">Sort servers</label>
-                <select class="form-select dark-select servers-sort-select" id="servers-sort" name="sort" form="server-sort-form" data-server-sort aria-label="Sort servers">
-                  <option value="newest" selected>Newest</option>
-                  <option value="players">Most players</option>
-                  <option value="name">Name A-Z</option>
+                <label class="visually-hidden" for="servers-language">Filter servers by language</label>
+                <select class="form-select dark-select servers-noscript-select" id="servers-language" name="language" data-server-language aria-label="Filter servers by language">
+                  <option value="" selected>All languages</option>
+                  {SERVER_LANGUAGES.map(({ value, label }) => <option value={value}>{label}</option>)}
                 </select>
-              </div>
-              <noscript><button class="btn btn-site w-auto" type="submit" form="server-sort-form">Apply filters</button></noscript>
+                <label class="visually-hidden" for="servers-sort">Sort servers</label>
+                <select class="form-select dark-select servers-noscript-select" id="servers-sort" name="sort" data-server-sort aria-label="Sort servers">
+                  {SERVER_SORT_OPTIONS.map(({ value, label }) => <option value={value} selected={value === "newest"}>{label}</option>)}
+                </select>
+                <label class="visually-hidden" for="servers-search-fallback">Search servers</label>
+                <input
+                  class="form-control servers-noscript-search-input"
+                  id="servers-search-fallback"
+                  type="search"
+                  name="q"
+                  maxlength={SERVER_SEARCH_MAX_LENGTH}
+                  placeholder="Search servers..."
+                  aria-label="Search servers"
+                  data-server-search
+                />
+                <a
+                  class="btn btn-site w-auto servers-search-clear align-items-center justify-content-center"
+                  href={filterUrl("online")}
+                  aria-label="Clear search"
+                  title="Clear search"
+                  data-server-search-clear
+                  hidden
+                >
+                  <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </a>
+                <button class="btn btn-site w-auto" type="submit">Apply filters</button>
+                <a class="btn btn-site w-auto" href={filterUrl("online")} data-server-reset hidden>Reset</a>
+              </form>
             </div>
-            <a class="btn btn-site btn-site-primary d-inline-flex align-items-center justify-content-center gap-2 fw-bold" href={SITE.serverSubmit}>
+            <a class="btn btn-site btn-site-primary d-inline-flex align-items-center justify-content-center gap-2 fw-bold ms-lg-auto flex-shrink-0 text-nowrap" href={SITE.serverSubmit}>
               <i class="fa-solid fa-plus" aria-hidden="true"></i> Submit Your Server
             </a>
           </div>
-          <form id="server-sort-form" method="get" action={filterUrl("online")} data-server-sort-form hidden></form>
+          <div data-filter-chips role="group" aria-label="Active filters" class="flex-wrap gap-2 mt-3" hidden></div>
 
           <div class="servers-list" data-server-list data-server-mode="paged" data-server-limit="8" data-server-api-base={SITE.serverDirectoryUrl} aria-live="polite">
             <ServerCardSkeletons count={8} />
@@ -88,8 +121,12 @@ const pageDescription = "Browse public servers running KingdomsX, whether you wa
     </main>
     <Footer />
   </div>
+  <ServerFiltersModal />
   <script>
     import "../../assets/scripts/site-shell.js";
-    import "../../assets/scripts/server-directory/listings.js";
+    import * as filters from "../../assets/scripts/server-directory/listing-filters.js";
+    import { initServerLists } from "../../assets/scripts/server-directory/listings.js";
+
+    initServerLists(filters);
   </script>
 </BaseLayout>

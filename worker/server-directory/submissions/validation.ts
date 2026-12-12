@@ -12,7 +12,7 @@ import { logError } from "../core/runtime";
 import { optionalUrl } from "../core/network-validation";
 import { safeParseSocialLinks } from "../core/social-links";
 import { parseListingMetadata, parseStoredServerLanguages, parseStoredServerRegions, validateListingNameAndDescription } from "../core/listing-fields";
-import { comparableServerLanguages, comparableServerRegions } from "../../../src/server-listing-metadata";
+import { comparableListingCodes } from "../../../src/server-listing-metadata";
 
 export function parsePublicDetailsInput(
   body: Record<string, unknown>,
@@ -57,8 +57,8 @@ export function publicDetailsMatch(
   return (
     owned.name === details.name &&
     owned.description === details.description &&
-    comparableServerRegions(parseStoredServerRegions(owned.regions_json)) === comparableServerRegions(details.regions) &&
-    comparableServerLanguages(parseStoredServerLanguages(owned.languages_json)) === comparableServerLanguages(details.languages) &&
+    comparableListingCodes(parseStoredServerRegions(owned.regions_json)) === comparableListingCodes(details.regions) &&
+    comparableListingCodes(parseStoredServerLanguages(owned.languages_json)) === comparableListingCodes(details.languages) &&
     owned.website_url === details.websiteUrl &&
     comparableSocialLinks(safeParseSocialLinks(owned.social_links_json)) ===
       comparableSocialLinks(details.socialLinks)

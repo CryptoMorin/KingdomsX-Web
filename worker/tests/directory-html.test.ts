@@ -33,7 +33,7 @@ beforeEach(async () => {
   for (const status of ["all", "online", "offline"]) {
     for (const sort of ["newest", "name", "players"]) {
       for (const page of [1, 2, 3]) {
-        await caches.default.delete(`${origin}/api/servers?projection=2&limit=8&page=${page}&sort=${sort}&status=${status}`);
+        await caches.default.delete(`${origin}/api/servers?projection=3&limit=8&page=${page}&sort=${sort}&status=${status}`);
       }
     }
   }
@@ -51,7 +51,7 @@ describe("public directory HTML", () => {
         { key: "x", label: "Bad URL", url: "javascript:alert(5)" }
       ])).run();
     await testEnv.DB.prepare("UPDATE servers SET regions_json = '[\"eu-west\",\"na-east\"]', languages_json = ? WHERE id = 'server-public'")
-      .bind(JSON.stringify(["English", "Spanish", '<img src=x onerror="alert(8)">'])).run();
+      .bind(JSON.stringify(["en", "es", '<img src=x onerror="alert(8)">'])).run();
     await testEnv.DB.prepare("INSERT INTO server_status (server_id, online, version_name, favicon_url_or_hash) VALUES ('server-public', 1, ?, ?)")
       .bind('<svg onload="alert(6)">', "javascript:alert(7)").run();
 
@@ -70,7 +70,95 @@ describe("public directory HTML", () => {
     expect(html).toContain('data-copy-server-address="play-public.kingdomsx.com"');
     expect(html).toContain("Tester public");
     expect(html).toContain("EU West, NA East");
+    expect(html).toContain("English, Spanish");
     expect(html).toContain('data-bs-title="&lt;img src=x onerror=&quot;alert(8)&quot;&gt;"');
+  });
+
+  it("renders dynamic permalink Open Graph tags and escapes structured data", async () => {
+    await seedSubmitter("og-target");
+    await seedOwnedServer("og-target");
+    const serverId = "server-og-target";
+    const maliciousName = 'Kingdoms & Dragons &amp; </script><script>alert("og")</script>';
+    const maliciousDescription = 'A friendly KingdomsX community with "custom" turrets & events </script>.';
+    const now = new Date().toISOString();
+
+    await testEnv.DB.batch([
+      testEnv.DB.prepare("UPDATE servers SET name = ?, description = ?, regions_json = '[\"eu-west\"]', languages_json = '[\"en\",\"de\"]' WHERE id = ?")
+        .bind(maliciousName, maliciousDescription, serverId),
+      testEnv.DB.prepare("INSERT INTO server_status (server_id, online, players_online, players_max, checked_at, refresh_attempted_at) VALUES (?, 1, 14, 100, ?, ?)")
+        .bind(serverId, now, now)
+    ]);
+
+    const publicId = await testEnv.DB.prepare("SELECT id FROM server_public_ids WHERE server_id = ?")
+      .bind(serverId).first<number>("id");
+    const response = await page(`/kingdoms-dragons-amp-script-script-alert-og-script.${publicId}/`);
+    const html = await response.text();
+    const expectedTitle = `${maliciousName} | KingdomsX Servers`;
+    const expectedImageAlt = `${maliciousName} on KingdomsX Servers`;
+    const escapedTextTitle = 'Kingdoms &amp; Dragons &amp;amp; &lt;/script&gt;&lt;script&gt;alert("og")&lt;/script&gt; | KingdomsX Servers';
+    const expectedDescription = `${maliciousDescription} \u00B7 IP: play-og-target.kingdomsx.com \u00B7 EU West \u00B7 English, German \u00B7 Online (14/100)`;
+
+    const decodeAttr = (attrValue: string) => attrValue
+      .replaceAll("&quot;", '"')
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">")
+      .replaceAll("&amp;", "&");
+    const readMeta = (attr: string) => {
+      const match = html.match(new RegExp(`<meta\\s+[^>]*${attr}\\s+content="([^"]*)"`, "i"))
+        ?? html.match(new RegExp(`<meta\\s+content="([^"]*)"[^>]*${attr}`, "i"));
+      return match ? decodeAttr(match[1]) : null;
+    };
+
+    expect(response.status).toBe(200);
+    expect(html).toContain(`<title>${escapedTextTitle}</title>`);
+    expect(readMeta('property="og:title"')).toBe(expectedTitle);
+    expect(readMeta('name="twitter:title"')).toBe(expectedTitle);
+    expect(readMeta('property="og:description"')).toBe(expectedDescription);
+    expect(readMeta('name="twitter:description"')).toBe(expectedDescription);
+    expect(readMeta('property="og:image:alt"')).toBe(expectedImageAlt);
+    expect(readMeta('name="twitter:image:alt"')).toBe(expectedImageAlt);
+    expect(html).not.toContain('</script><script>alert("og")');
+
+    const structuredDataMatch = html.match(/<script[^>]*data-structured-data="webpage"[^>]*>([\s\S]*?)<\/script>/);
+    expect(structuredDataMatch).not.toBeNull();
+    expect(structuredDataMatch?.[1]).toContain("\\u003c/script>");
+    expect(JSON.parse(structuredDataMatch?.[1] ?? "null")).toMatchObject({
+      "@type": "WebPage",
+      "name": expectedTitle,
+      "description": expectedDescription
+    });
+  });
+
+  it.each([
+    { age: 60, players: 14, suffix: "" },
+    { age: 0, players: null, suffix: " · Online" },
+    { age: 0, players: 0, suffix: " · Online (0/100)" }
+  ])("only advertises fresh, known player counts ($age minutes, $players players)", async ({ age, players, suffix }) => {
+    await seedSubmitter("preview");
+    await seedOwnedServer("preview");
+    const checkedAt = new Date(Date.now() - age * 60_000).toISOString();
+
+    await testEnv.DB.prepare(
+      "INSERT INTO server_status (server_id, online, players_online, players_max, checked_at) VALUES ('server-preview', 1, ?, 100, ?)"
+    ).bind(players, checkedAt).run();
+    const id = await testEnv.DB.prepare("SELECT id FROM server_public_ids WHERE server_id = 'server-preview'").first<number>("id");
+    const html = await (await page(`/server-preview.${id}/`)).text();
+
+    expect(html).toContain(`property="og:description" content="A sufficiently long server description for testing. · IP: play-preview.kingdomsx.com · EU West${suffix}"`);
+  });
+
+  it("scopes status messages to the matching servers", async () => {
+    await seedSubmitter("offline-match");
+    await seedOwnedServer("offline-match");
+    await seedSubmitter("online-match");
+    await seedOwnedServer("online-match");
+    await testEnv.DB.prepare("INSERT INTO server_status (server_id, online) VALUES ('server-online-match', 1)").run();
+
+    const online = await page("/?q=offline-match");
+    expect(await online.text()).toContain("No matching servers are online right now.");
+
+    const offline = await page("/offline?q=online-match");
+    expect(await offline.text()).toContain("No matching servers are offline right now.");
   });
 
   it("keeps valid pagination crawlable and marks filter/sort variations noindex", async () => {
@@ -83,8 +171,12 @@ describe("public directory HTML", () => {
     }
 
     const first = await page("/");
+    const firstHtml = await first.text();
     expect(first.headers.get("x-robots-tag")).toBe("index, follow, max-image-preview:large");
-    expect(await first.text()).toContain('href="/page/2"');
+    expect(firstHtml).toContain('href="/page/2"');
+    expect(firstHtml).toContain('value="newest" selected');
+    expect(firstHtml.match(/<a[^>]*data-server-search-clear[^>]*>/)?.[0]).toContain(" hidden");
+    expect(firstHtml.match(/<a[^>]*data-server-reset[^>]*>/)?.[0]).toContain(" hidden");
 
     const second = await page("/page/2");
     const html = await second.text();
@@ -106,6 +198,9 @@ describe("public directory HTML", () => {
     expect(sortedHtml).toContain('data-server-sort-form action="/all"');
     expect(sortedHtml).toContain('value="name" selected');
     expect(sortedHtml).toContain('href="/offline/sort/name"');
+    const sortedReset = sortedHtml.match(/<a[^>]*data-server-reset[^>]*>/)?.[0];
+    expect(sortedReset).not.toContain(" hidden");
+    expect(sortedReset).toContain('href="/"');
   });
 
   it("redirects by ID after an offline listing is renamed and moves to a later page", async () => {
@@ -131,7 +226,7 @@ describe("public directory HTML", () => {
       .bind("2026-01-02T00:00:00.000Z", serverId).run();
     await testEnv.DB.prepare("UPDATE servers SET name = 'All', normalized_host = 'new-address.example.com' WHERE id = ?")
       .bind(serverId).run();
-    await caches.default.delete(`${origin}/api/servers?projection=2&limit=8&page=1&sort=newest&status=all`);
+    await caches.default.delete(`${origin}/api/servers?projection=3&limit=8&page=1&sort=newest&status=all`);
 
     const currentPath = `/all.${publicId}/`;
     for (const path of [originalPath, `/${publicId}/`]) {
@@ -247,10 +342,60 @@ describe("public directory HTML", () => {
   });
 
   it("redirects the native filter form to the clean directory URL", async () => {
-    const response = await page("/all?region=eu-west&sort=name");
+    const response = await page("/all?region=eu-west&language=en&sort=name&q=+Kingdoms++Survival+");
 
     expect(response.status).toBe(301);
-    expect(response.headers.get("location")).toBe(`${origin}/all/region/eu-west/sort/name`);
+    expect(response.headers.get("location")).toBe(`${origin}/all/region/eu-west/language/en/sort/name?q=Kingdoms+Survival`);
+
+    const emptyQuery = await page("/all?q=");
+    expect(emptyQuery.status).toBe(301);
+    expect(emptyQuery.headers.get("location")).toBe(`${origin}/all`);
+  });
+
+  it("renders language and search filters with noindex metadata and rejects unknown language routes", async () => {
+    await seedSubmitter("lang-one");
+    await seedOwnedServer("lang-one");
+    await seedSubmitter("lang-two");
+    await seedOwnedServer("lang-two");
+    const now = new Date().toISOString();
+
+    await testEnv.DB.batch([
+      testEnv.DB.prepare("UPDATE servers SET name = 'German Kingdoms', regions_json = '[\"eu-west\"]', languages_json = '[\"de\"]' WHERE id = 'server-lang-one'"),
+      testEnv.DB.prepare("UPDATE servers SET name = 'English Realm', regions_json = '[\"na-east\"]', languages_json = '[\"en\"]' WHERE id = 'server-lang-two'"),
+      testEnv.DB.prepare("INSERT INTO server_status (server_id, online, checked_at, refresh_attempted_at) VALUES ('server-lang-one', 1, ?, ?)").bind(now, now),
+      testEnv.DB.prepare("INSERT INTO server_status (server_id, online, checked_at, refresh_attempted_at) VALUES ('server-lang-two', 1, ?, ?)").bind(now, now)
+    ]);
+
+    const filtered = await page("/region/eu-west/language/de?q=kingdoms&utm_source=test");
+    const html = await filtered.text();
+
+    expect(filtered.status).toBe(200);
+    expect(filtered.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(filtered.headers.get("link")).toBe(`<${origin}/region/eu-west/language/de?q=kingdoms>; rel="canonical"`);
+    expect(html).toContain('value="de" selected');
+    expect(html).toContain('value="kingdoms"');
+    expect(html).toContain("German Kingdoms");
+    expect(html).not.toContain("English Realm");
+    expect(html).toContain('href="/offline/region/eu-west/language/de?q=kingdoms"');
+    expect(html).toContain('href="/region/eu-west/language/de"');
+    expect(html.match(/<a[^>]*data-server-search-clear[^>]*>/)?.[0]).not.toContain(" hidden");
+
+    const emptyLang = await page("/language/ja");
+    expect(emptyLang.status).toBe(200);
+    expect(await emptyLang.text()).toContain("No servers match this language.");
+    expect((await page("/language/not-a-code")).status).toBe(404);
+  });
+
+  it("escapes the search query in the input and empty results message", async () => {
+    const emptySearch = await page("/all?q=nonexistent-keyword");
+    expect(emptySearch.status).toBe(200);
+    expect(await emptySearch.text()).toContain("No servers match &quot;nonexistent-keyword&quot;.");
+
+    const escapedSearch = await page("/all?q=%22%3E%3Cscript%3E");
+    expect(escapedSearch.status).toBe(200);
+    const escapedSearchHtml = await escapedSearch.text();
+    expect(escapedSearchHtml).toContain('value="&quot;><script>"');
+    expect(escapedSearchHtml).not.toContain('value=""><script>');
   });
 
   it("shares the normalized public API cache instead of repeating database reads", async () => {

@@ -175,6 +175,8 @@ const initServerSubmit = () => {
 
   const renderForm = (mode, item = null) => {
     setSubmitView("authenticated");
+    const restoringListing = mode === "restore";
+    const needsStaffReview = mode === "new" || mode === "resubmit";
 
     const panel = document.createElement("div");
     panel.className = "server-submit-form-shell d-flex flex-column gap-4";
@@ -183,36 +185,39 @@ const initServerSubmit = () => {
       panel.append(createAccountBar(currentState.user));
     }
 
-    if (item?.rejectionReason) {
+    if (item?.rejectionReason || restoringListing) {
       panel.append(createNotificationArea([notificationFromItem(item)], createSubmitNotice));
     }
 
     const form = document.createElement("form");
     form.className = "server-submit-form d-flex flex-column gap-4";
     form.noValidate = false;
-    const baselineIdentity = item ? identitySnapshot(item) : null;
-    const baselinePublic = item ? publicSnapshot(item) : null;
+    const baselineIdentity = item && !restoringListing ? identitySnapshot(item) : null;
+    const baselinePublic = item && !restoringListing ? publicSnapshot(item) : null;
 
-    const identity = createSubmitSection(
-      "Server Information",
-      createListingNameField(item),
-      createAddressPortGroup(item),
-      createListingDescriptionField(item),
-      ...createListingMetadataFields(item)
-    );
+    if (!restoringListing) {
+      const identity = createSubmitSection(
+        "Server Information",
+        createListingNameField(item),
+        createAddressPortGroup(item),
+        createListingDescriptionField(item),
+        ...createListingMetadataFields(item)
+      );
 
-    const publicFields = document.createElement("div");
-    publicFields.className = "row g-3";
-    appendPublicFields(publicFields, item);
+      const publicFields = document.createElement("div");
+      publicFields.className = "row g-3";
+      appendPublicFields(publicFields, item);
 
-    const publicSection = document.createElement("section");
-    publicSection.className = "server-submit-section surface-lift d-flex flex-column gap-3 p-3 p-md-4 rounded-3";
+      const publicSection = document.createElement("section");
+      publicSection.className = "server-submit-section surface-lift d-flex flex-column gap-3 p-3 p-md-4 rounded-3";
 
-    const publicTitle = document.createElement("h2");
-    publicTitle.className = "server-submit-section-title mb-0";
-    publicTitle.textContent = "Website & Socials";
+      const publicTitle = document.createElement("h2");
+      publicTitle.className = "server-submit-section-title mb-0";
+      publicTitle.textContent = "Website & Socials";
 
-    publicSection.append(publicTitle, publicFields);
+      publicSection.append(publicTitle, publicFields);
+      form.append(identity, publicSection);
+    }
 
     const currentIdentitySnapshot = () => {
       const formData = new FormData(form);
@@ -225,6 +230,10 @@ const initServerSubmit = () => {
     };
 
     const currentVerificationTarget = () => {
+      if (restoringListing) {
+        return { address: item.host, port: String(item.port) };
+      }
+
       const formData = new FormData(form);
 
       return {
@@ -266,7 +275,12 @@ const initServerSubmit = () => {
       form,
       reviewRow,
       reviewAction,
-      state: { canKeepPreviousVerification, currentState, timers: verificationTimers },
+      state: {
+        canKeepPreviousVerification,
+        currentState,
+        timers: verificationTimers,
+        restoreListingVersion: restoringListing ? `${item.id}:${item.updatedAt}` : null
+      },
       page: { apiUrl, messages: SERVER_MESSAGES, showToast },
       render: {
         isValidPublicServerAddress,
@@ -305,7 +319,7 @@ const initServerSubmit = () => {
       actions.append(submit, view);
     }
 
-    form.append(identity, publicSection, review, renderTurnstileField(), actions);
+    form.append(review, renderTurnstileField(), actions);
     panel.append(form);
     replaceRoot(panel);
 
@@ -329,13 +343,14 @@ const initServerSubmit = () => {
     };
 
     const hasResubmitChanges = () => mode !== "resubmit" || formHasChanges();
+    let submitting = false;
 
     submitHooks.updateSubmitState = () => {
       const blockedByProtection = !turnstileSiteKey && !isLocalBuild;
       const blockedByUnchangedResubmit = mode === "resubmit" && !hasResubmitChanges();
       const blockedByVerification = verification.verificationRequired && !verification.verificationIsComplete();
 
-      submit.disabled = blockedByProtection || blockedByVerification;
+      submit.disabled = submitting || blockedByProtection || blockedByVerification;
       submit.title = blockedByUnchangedResubmit
         ? SERVER_MESSAGES.submit.unchangedResubmit
         : blockedByVerification
@@ -397,6 +412,10 @@ const initServerSubmit = () => {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
 
+      if (submitting) {
+        return;
+      }
+
       const description = form.elements.namedItem("description");
       const descriptionIssue =
         description instanceof HTMLTextAreaElement
@@ -441,7 +460,6 @@ const initServerSubmit = () => {
         return;
       }
 
-      const needsStaffReview = mode !== "edit";
       const requiresVerification = verification.verificationRequired;
 
       if (requiresVerification && !verification.verificationIsComplete()) {
@@ -455,46 +473,53 @@ const initServerSubmit = () => {
         return;
       }
 
-      const payload = submissionPayload(form, verification.activeVerification?.id ?? "");
+      const verificationChallengeId = verification.activeVerification?.id ?? "";
+      const postSubmission = restoringListing || needsStaffReview || requiresVerification;
+      const payload = restoringListing
+        ? { verificationChallengeId, turnstileToken: String(new FormData(form).get("cf-turnstile-response") ?? "") }
+        : postSubmission ? submissionPayload(form, verificationChallengeId) : listingDetailsPayload(form);
+      const { restore, toasts } = SERVER_MESSAGES.submit;
+      const messages = restoringListing ? restore : {
+        submitting: {
+          title: needsStaffReview ? toasts.submitting.reviewTitle : toasts.submitting.saveTitle,
+          message: needsStaffReview ? toasts.submitting.reviewMessage : toasts.submitting.saveMessage
+        },
+        success: {
+          title: needsStaffReview ? toasts.success.submittedTitle : toasts.success.savedTitle,
+          message: needsStaffReview ? toasts.success.submittedMessage : toasts.success.savedMessage
+        },
+        failure: {
+          title: needsStaffReview ? toasts.failure.submissionTitle : toasts.failure.saveTitle,
+          message: needsStaffReview ? toasts.failure.submissionMessage : toasts.failure.saveMessage
+        }
+      };
 
-      submit.disabled = true;
+      submitting = true;
+      submitHooks.updateSubmitState();
       const progressToast = showToast({
-        title: needsStaffReview
-          ? SERVER_MESSAGES.submit.toasts.submitting.reviewTitle
-          : SERVER_MESSAGES.submit.toasts.submitting.saveTitle,
-        message: needsStaffReview
-          ? SERVER_MESSAGES.submit.toasts.submitting.reviewMessage
-          : SERVER_MESSAGES.submit.toasts.submitting.saveMessage,
+        ...messages.submitting,
         kind: "is-warning",
         autohide: false
       });
 
       try {
-        const endpoint = needsStaffReview
-          ? mode === "new"
-            ? "/api/servers/submit"
-            : "/api/servers/me/resubmit"
-          : requiresVerification
-            ? "/api/servers/me/resubmit"
-            : "/api/servers/me/details";
+        const endpoint = restoringListing
+          ? "/api/servers/me/restore"
+          : mode === "new" ? "/api/servers/submit"
+            : postSubmission ? "/api/servers/me/resubmit" : "/api/servers/me/details";
         const response = await fetch(apiUrl(endpoint), {
-          method: needsStaffReview || requiresVerification ? "POST" : "PATCH",
+          method: postSubmission ? "POST" : "PATCH",
           credentials: "include",
           headers: {
             "content-type": "application/json",
             accept: "application/json"
           },
-          body: JSON.stringify(needsStaffReview || requiresVerification ? payload : listingDetailsPayload(form))
+          body: JSON.stringify(payload)
         });
         const data = await response.json().catch(() => ({}));
 
         if (!response.ok) {
-          throw new Error(
-            data.error ||
-              (needsStaffReview
-                ? SERVER_MESSAGES.submit.toasts.failure.submissionMessage
-                : SERVER_MESSAGES.submit.toasts.failure.saveMessage)
-          );
+          throw new Error(data.error || messages.failure.message);
         }
 
         if (requiresVerification) {
@@ -505,18 +530,13 @@ const initServerSubmit = () => {
         dismissSiteToast(progressToast);
 
         const autoSuspended = data.status === "suspended" || data.item?.reviewStatus === "suspended";
+        const result = autoSuspended ? {
+          title: toasts.success.suspendedTitle,
+          message: toasts.success.suspendedMessage
+        } : messages.success;
 
         showToast({
-          title: autoSuspended
-            ? SERVER_MESSAGES.submit.toasts.success.suspendedTitle
-            : needsStaffReview
-              ? SERVER_MESSAGES.submit.toasts.success.submittedTitle
-              : SERVER_MESSAGES.submit.toasts.success.savedTitle,
-          message: autoSuspended
-            ? SERVER_MESSAGES.submit.toasts.success.suspendedMessage
-            : needsStaffReview
-              ? SERVER_MESSAGES.submit.toasts.success.submittedMessage
-              : SERVER_MESSAGES.submit.toasts.success.savedMessage,
+          ...result,
           kind: autoSuspended ? "is-error" : "is-success"
         });
         load();
@@ -524,19 +544,13 @@ const initServerSubmit = () => {
         window.turnstile?.reset?.();
         dismissSiteToast(progressToast);
         showToast({
-          title: needsStaffReview
-            ? SERVER_MESSAGES.submit.toasts.failure.submissionTitle
-            : SERVER_MESSAGES.submit.toasts.failure.saveTitle,
-          message:
-            error instanceof Error
-              ? error.message
-              : needsStaffReview
-                ? SERVER_MESSAGES.submit.toasts.failure.submissionMessage
-                : SERVER_MESSAGES.submit.toasts.failure.saveMessage,
+          title: messages.failure.title,
+          message: error instanceof Error ? error.message : messages.failure.message,
           kind: "is-error",
           delay: 6200
         });
       } finally {
+        submitting = false;
         submitHooks.updateSubmitState();
       }
     });

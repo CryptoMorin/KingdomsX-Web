@@ -278,9 +278,21 @@ export function deletionStatements(
 }
 
 export function getStatusRefreshTarget(env: DirectoryEnv, id: string) {
-  return env.DB.prepare("SELECT normalized_host, port FROM servers WHERE id = ?")
+  return env.DB.prepare(
+    `
+    SELECT s.normalized_host, s.port, ss.checked_at, ss.refresh_attempted_at
+    FROM servers s
+    LEFT JOIN server_status ss ON ss.server_id = s.id
+    WHERE s.id = ?
+  `
+  )
     .bind(id)
-    .first<{ normalized_host: string; port: number }>();
+    .first<{
+      normalized_host: string;
+      port: number;
+      checked_at: string | null;
+      refresh_attempted_at: string | null;
+    }>();
 }
 
 export function manualRefreshStatements(
@@ -289,18 +301,35 @@ export function manualRefreshStatements(
   actor: string,
   notes: string,
   snapshot: StatusSnapshot,
-  timestamp: string
+  timestamp: string,
+  eventId: string,
+  guard?: ListingWriteGuard
 ): D1PreparedStatement[] {
   return [
-    ...statusSnapshotStatements(env, id, snapshot, timestamp),
-    env.DB.prepare("INSERT INTO moderation_events (id, server_id, actor, action, notes, created_at) VALUES (?, ?, ?, 'refresh-status', ?, ?)").bind(crypto.randomUUID(), id, actor, notes, timestamp),
+    ...statusSnapshotStatements(env, id, snapshot, timestamp, guard),
+    env.DB.prepare(
+      `
+      INSERT INTO moderation_events (id, server_id, actor, action, notes, created_at)
+      SELECT ?, ?, ?, 'refresh-status', ?, ?
+      WHERE changes() = 1
+    `
+    ).bind(eventId, id, actor, notes, timestamp),
     env.DB.prepare(
       `
       UPDATE submissions SET moderation_notes = CASE WHEN ? <> '' THEN ? ELSE moderation_notes END
       WHERE id = (SELECT id FROM submissions WHERE server_id = ? ORDER BY created_at DESC LIMIT 1)
+        AND EXISTS (SELECT 1 FROM moderation_events WHERE id = ?)
     `
-    ).bind(notes, notes, id)
+    ).bind(notes, notes, id, eventId)
   ];
+}
+
+export async function hasModerationEvent(env: DirectoryEnv, eventId: string): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT 1 AS found FROM moderation_events WHERE id = ? LIMIT 1")
+    .bind(eventId)
+    .first<{ found: number }>();
+
+  return Boolean(row);
 }
 
 export function getAdminServer(env: DirectoryEnv, id: string): Promise<AdminServerRow | null> {

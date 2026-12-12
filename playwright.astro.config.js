@@ -1,7 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
-  testDir: "tests/config-editor",
+  testDir: "tests",
+  testIgnore: "**/config-editor-worker/**",
   fullyParallel: false,
   workers: 1,
   reporter: "line",

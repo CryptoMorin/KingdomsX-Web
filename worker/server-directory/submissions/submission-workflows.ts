@@ -3,7 +3,8 @@ import {
   rejectionRequiresReverification,
   SUBMISSION_ACCOUNT_LIMIT_PER_DAY,
   SUBMISSION_DESCRIPTION_MAX_LENGTH,
-  SUBMISSION_IP_LIMIT_PER_DAY
+  SUBMISSION_IP_LIMIT_PER_DAY,
+  VERIFICATION_PROOF_TTL_MS
 } from "../config";
 import type {
   AdminServerRow,
@@ -23,6 +24,7 @@ import {
 import {
   discordEmbedJobStatement,
   discordReviewNotificationJobStatement,
+  discordReviewStatusJobStatement,
   getDiscordReviewDeletionSnapshot
 } from "../discord/outbox";
 import {
@@ -34,7 +36,7 @@ import { serverNameSlug } from "../../../src/server-listing-permalink";
 import { sha256 } from "../core/crypto";
 import { runD1Batch } from "../core/d1";
 import { ApiError, json, readJsonObject, stringField } from "../core/http";
-import { daysAgoIso, logError, nowIso } from "../core/runtime";
+import { daysAgoIso, logError, msAgoIso, nextMonotonicIso, nowIso } from "../core/runtime";
 import { normalizeAddress, parsePortField } from "../core/network-validation";
 import {
   publicDetailsMutationRateLimit,
@@ -43,9 +45,11 @@ import {
   submitterReadRateLimit
 } from "../core/rate-limit";
 import { toAdminServer } from "../moderation/moderation-actions";
+import { hasModerationEvent } from "../moderation/moderation-storage";
 import { fetchServerStatus } from "../status/refresh";
-import { statusSnapshotStatements } from "../status/status-storage";
+import { clearServerStatusStatement, statusSnapshotStatements } from "../status/status-storage";
 import type { StatusSnapshot } from "../status/providers";
+import { consumeVerificationChallengeStatement } from "../verification/challenge-storage";
 import {
   requireVerifiedChallenge,
   storedSubmissionVerificationEvidence,
@@ -64,6 +68,7 @@ import {
   publicDetailsStatements,
   resubmissionEventStatement,
   resubmissionServerStatement,
+  restoreOfflineListingStatements,
   submissionQuotaCounts,
   submissionInsertStatement,
   submittedEventStatement,
@@ -91,6 +96,10 @@ export async function routeOwnerSubmissions(
     return resubmitMyServer(request, env, executionCtx);
   }
 
+  if (request.method === "POST" && url.pathname === "/api/servers/me/restore") {
+    return restoreMyServer(request, env, executionCtx);
+  }
+
   if (request.method === "PATCH" && url.pathname === "/api/servers/me/details") {
     return updateMyPublicDetails(request, env, executionCtx);
   }
@@ -111,7 +120,8 @@ export async function routeNewSubmission(
 }
 
 function toOwnerServer(row: AdminServerRow) {
-  const latestReviewReason = row.status !== "pending" && row.status !== "approved" ? row.submission_moderation_notes : null;
+  const latestReviewReason =
+    row.status === "rejected" || row.status === "suspended" ? row.submission_moderation_notes : null;
   const reverificationRequired =
     row.status === "rejected"
       ? rejectionRequiresReverification(row.review_event_reason_code) ||
@@ -128,6 +138,73 @@ function toOwnerServer(row: AdminServerRow) {
     canEditPublicDetails: row.status === "approved",
     canRequestReview: row.status === "rejected" || row.status === "hidden_offline"
   };
+}
+
+async function restoreMyServer(request: Request, env: DirectoryEnv, ctx?: ExecutionContext): Promise<Response> {
+  const session = await requireSubmitter(request, env);
+
+  if (!session.ok) {
+    return json({ error: session.error }, session.status, NO_STORE_JSON_HEADERS);
+  }
+
+  const accountId = session.account.id;
+  const mutationRateLimit = await submissionMutationRateLimit(accountId, env);
+
+  if (!mutationRateLimit.ok) {
+    return rateLimitResponse(mutationRateLimit.error);
+  }
+
+  const owned = await getOwnedServerRow(env, accountId);
+
+  if (owned?.status !== "hidden_offline") {
+    return json({ error: "Only listings hidden for downtime can be restored here." }, 409, NO_STORE_JSON_HEADERS);
+  }
+
+  const body = await readJsonObject(request);
+  await validateSubmissionRequest(request, env, body, accountId);
+
+  const proof = await requireVerifiedChallenge(
+    env,
+    stringField(body, "verificationChallengeId", 64),
+    accountId,
+    owned.normalized_host,
+    owned.port
+  );
+
+  if (proof.verified_at <= owned.updated_at) {
+    return json({ error: "Generate a new code and verify your server again before restoring the listing." }, 400, NO_STORE_JSON_HEADERS);
+  }
+
+  const timestamp = nextMonotonicIso(owned.updated_at, owned.checked_at, owned.refresh_attempted_at);
+  const verification = await verifyReachableServer(
+    `${owned.normalized_host}:${owned.port}`,
+    "status.restore_verification_failed",
+    "Your server is still offline. Bring it back online, then try restoring your listing again.",
+    "We couldn’t confirm that your server is online. If players can connect, try restoring your listing again in a bit."
+  );
+
+  if (!verification.ok) {
+    return verification.response;
+  }
+
+  const eventId = crypto.randomUUID();
+  const guard = { eventId, listingVersion: { status: "approved" as const, updatedAt: timestamp } };
+  const proofCutoff = msAgoIso(VERIFICATION_PROOF_TTL_MS);
+  const results = await runD1Batch(env, [
+    ...restoreOfflineListingStatements(env, owned, { accountId, challengeId: proof.id, proofCutoff, timestamp, eventId }),
+    ...statusSnapshotStatements(env, owned.id, verification.snapshot, timestamp, guard),
+    consumeVerificationChallengeStatement(env, proof.id, timestamp, guard),
+    discordEmbedJobStatement(env, owned.id, "upsert", timestamp, undefined, guard),
+    discordReviewStatusJobStatement(env, owned.id, "approved", timestamp, { guard })
+  ]);
+
+  if (!results[0]?.meta.changes && !(await hasModerationEvent(env, eventId))) {
+    requireChangedListing(results[0]);
+  }
+
+  scheduleDiscordDeliveryProcessing(env, ctx);
+
+  return json({ ok: true, status: "approved" }, 200, NO_STORE_JSON_HEADERS);
 }
 
 async function submitServer(
@@ -210,6 +287,7 @@ async function submitServer(
     );
   }
 
+  const createdAt = nextMonotonicIso(existing?.updated_at);
   const verification = await verifyReachableServer(
     input.normalized.address,
     "status.submission_verification_failed",
@@ -225,7 +303,6 @@ async function submitServer(
   const slug =
     existing?.slug ??
     `${serverNameSlug(input.name)}-${(await sha256(`${input.normalized.host}:${input.normalized.port}`)).slice(0, 8)}`;
-  const createdAt = nextListingTimestamp(existing?.updated_at);
   const guard = { submissionId };
   const contact = submitterContact(session.account);
   const serverMutation = newSubmissionServerStatement(env, {
@@ -250,6 +327,7 @@ async function submitServer(
       moderationNotes: null,
       createdAt
     }),
+    ...(existing ? [clearServerStatusStatement(env, id, guard)] : []),
     ...statusSnapshotStatements(env, id, verification.snapshot, createdAt, guard),
     ...verificationConsumptionStatements(env, input, createdAt, guard),
     submittedEventStatement(env, id, Boolean(existing), createdAt, guard),
@@ -410,9 +488,17 @@ async function resubmitMyServer(
   );
 
   if (suspendedAddress) {
-    return autoSuspendOwnedSubmission(env, session.account, owned, input, suspendedAddress.reason);
+    return autoSuspendOwnedSubmission(
+      env,
+      session.account,
+      owned,
+      input,
+      suspendedAddress.reason,
+      addressChanged
+    );
   }
 
+  const timestamp = nextMonotonicIso(owned.updated_at, owned.checked_at, owned.refresh_attempted_at);
   const verification = await verifyReachableServer(
     input.normalized.address,
     "status.resubmission_verification_failed",
@@ -423,7 +509,6 @@ async function resubmitMyServer(
     return verification.response;
   }
 
-  const timestamp = nextListingTimestamp(owned.updated_at);
   const submissionId = crypto.randomUUID();
   const guard = { submissionId };
   const serverMutation = resubmissionServerStatement(
@@ -431,7 +516,7 @@ async function resubmitMyServer(
     input,
     owned,
     session.account.id,
-    keepsApproval,
+    addressChanged,
     timestamp
   );
 
@@ -451,6 +536,7 @@ async function resubmitMyServer(
       moderationNotes: null,
       createdAt: timestamp
     }),
+    ...(addressChanged ? [clearServerStatusStatement(env, owned.id, guard)] : []),
     ...statusSnapshotStatements(env, owned.id, verification.snapshot, timestamp, guard),
     ...verificationConsumptionStatements(env, input, timestamp, guard),
     resubmissionEventStatement(env, owned.id, keepsApproval, timestamp, guard),
@@ -536,7 +622,7 @@ async function updateMyPublicDetails(
     return rateLimitResponse(mutationRateLimit.error);
   }
 
-  const timestamp = nextListingTimestamp(owned.updated_at);
+  const timestamp = nextMonotonicIso(owned.updated_at);
 
   const results = await runD1Batch(
     env,
@@ -609,15 +695,6 @@ async function parseSubmissionInput(
     currentMetadata?: { regions: string[]; languages: string[] };
   } = {}
 ): Promise<SubmissionInput> {
-  if (env.APP_ENVIRONMENT !== "local" && (!env.TURNSTILE_SECRET || !env.RATE_LIMIT_SALT)) {
-    logError("submission.missing_required_secrets");
-
-    throw new ApiError(503, "Server submissions are temporarily unavailable.");
-  }
-
-  const turnstileToken = stringField(body, "turnstileToken", 2048);
-  const ip = request.headers.get("cf-connecting-ip") ?? (env.APP_ENVIRONMENT === "local" ? "127.0.0.1" : "");
-  const userAgent = request.headers.get("user-agent") ?? "";
   const name = stringField(body, "name", 80);
   const address = stringField(body, "address", 255);
   const port = parsePortField(body.port);
@@ -639,23 +716,7 @@ async function parseSubmissionInput(
     throw new ApiError(400, "Website must be a public domain or HTTP/HTTPS URL.");
   }
 
-  if (!ip) {
-    logError("submission.missing_cf_connecting_ip");
-
-    throw new ApiError(503, "Server submissions are temporarily unavailable.");
-  }
-
-  const rateLimitSalt = env.RATE_LIMIT_SALT ?? "local-development-rate-limit-salt";
-  const ipHash = await sha256(`${rateLimitSalt}:${ip}`);
-  const userAgentHash = await sha256(`${rateLimitSalt}:${userAgent}`);
-
-  await enforceSubmissionQuota(env, ownerAccountId, ipHash);
-
-  const turnstile = await validateTurnstile(turnstileToken, ip, env);
-
-  if (!turnstile.success) {
-    throw new ApiError(400, "Turnstile verification failed.");
-  }
+  const protection = await validateSubmissionRequest(request, env, body, ownerAccountId);
 
   const verification =
     verificationPolicy.verificationRequired === false
@@ -678,10 +739,45 @@ async function parseSubmissionInput(
     socialLinks,
     normalized,
     verification,
-    turnstile,
-    ipHash,
-    userAgentHash
+    ...protection
   };
+}
+
+async function validateSubmissionRequest(
+  request: Request,
+  env: DirectoryEnv,
+  body: Record<string, unknown>,
+  ownerAccountId: string
+) {
+  if (env.APP_ENVIRONMENT !== "local" && (!env.TURNSTILE_SECRET || !env.RATE_LIMIT_SALT)) {
+    logError("submission.missing_required_secrets");
+
+    throw new ApiError(503, "Server submissions are temporarily unavailable.");
+  }
+
+  const ip = request.headers.get("cf-connecting-ip") ?? (env.APP_ENVIRONMENT === "local" ? "127.0.0.1" : "");
+
+  if (!ip) {
+    logError("submission.missing_cf_connecting_ip");
+
+    throw new ApiError(503, "Server submissions are temporarily unavailable.");
+  }
+
+  const turnstileToken = stringField(body, "turnstileToken", 2048);
+  const userAgent = request.headers.get("user-agent") ?? "";
+  const rateLimitSalt = env.RATE_LIMIT_SALT ?? "local-development-rate-limit-salt";
+  const ipHash = await sha256(`${rateLimitSalt}:${ip}`);
+  const userAgentHash = await sha256(`${rateLimitSalt}:${userAgent}`);
+
+  await enforceSubmissionQuota(env, ownerAccountId, ipHash);
+
+  const turnstile = await validateTurnstile(turnstileToken, ip, env);
+
+  if (!turnstile.success) {
+    throw new ApiError(400, "Turnstile verification failed.");
+  }
+
+  return { turnstile, ipHash, userAgentHash };
 }
 
 function conflictingAddressResponse(row: { status: ServerState } | null): Response | null {
@@ -700,7 +796,8 @@ function conflictingAddressResponse(row: { status: ServerState } | null): Respon
 async function verifyReachableServer(
   address: string,
   failureEvent: string,
-  offlineMessage: string
+  offlineMessage: string,
+  unavailableMessage = "Server status verification is temporarily unavailable."
 ): Promise<{ ok: true; snapshot: StatusSnapshot } | { ok: false; response: Response }> {
   let snapshot: StatusSnapshot;
 
@@ -712,7 +809,7 @@ async function verifyReachableServer(
     return {
       ok: false,
       response: json(
-        { error: "Server status verification is temporarily unavailable." },
+        { error: unavailableMessage },
         503,
         NO_STORE_JSON_HEADERS
       )
@@ -735,7 +832,7 @@ async function autoSuspendSubmission(
   const slug =
     existing?.slug ??
     `${serverNameSlug(input.name)}-${(await sha256(`${input.normalized.host}:${input.normalized.port}`)).slice(0, 8)}`;
-  const timestamp = nextListingTimestamp(existing?.updated_at);
+  const timestamp = nextMonotonicIso(existing?.updated_at);
   const submissionId = crypto.randomUUID();
   const notes = reason || "This server address is suspended by staff.";
   const serverMutation = autoSuspendServerStatement(env, {
@@ -758,7 +855,8 @@ async function autoSuspendSubmission(
       verificationEvidence: storedSubmissionVerificationEvidence(input.verification, input.name),
       notes,
       eventNotes: `Auto-suspended fresh submission for a suspended address. ${notes}`,
-      timestamp
+      timestamp,
+      clearEndpointStatus: Boolean(existing)
     })
   );
   requireChangedListing(results[0]);
@@ -777,9 +875,10 @@ async function autoSuspendOwnedSubmission(
   account: SubmitterAccount,
   owned: AdminServerRow,
   input: SubmissionInput,
-  reason: string | null
+  reason: string | null,
+  addressChanged: boolean
 ): Promise<Response> {
-  const timestamp = nextListingTimestamp(owned.updated_at);
+  const timestamp = nextMonotonicIso(owned.updated_at, owned.checked_at, owned.refresh_attempted_at);
   const submissionId = crypto.randomUUID();
   const notes = reason || "This server address is suspended by staff.";
   const serverMutation = autoSuspendOwnedServerStatement(env, input, owned, account.id, timestamp);
@@ -799,7 +898,8 @@ async function autoSuspendOwnedSubmission(
       ),
       notes,
       eventNotes: `Auto-suspended resubmission for a suspended address. ${notes}`,
-      timestamp
+      timestamp,
+      clearEndpointStatus: addressChanged
     })
   );
   requireChangedListing(results[0]);
@@ -822,8 +922,4 @@ function requireChangedListing(result: D1Result | undefined): void {
   if (!result?.meta.changes) {
     throw new ApiError(409, "This listing changed while your request was being checked. Refresh the page and try again.");
   }
-}
-
-function nextListingTimestamp(previous?: string): string {
-  return new Date(previous ? Math.max(Date.now(), Date.parse(previous) + 1) : Date.now()).toISOString();
 }

@@ -1,4 +1,10 @@
-import { normalizeServerRegionFilter, serverRegionsLabel } from "../../../server-listing-metadata";
+import {
+  normalizeServerLanguageFilter,
+  normalizeServerRegionFilter,
+  normalizeServerSearchQuery,
+  serverLanguagesLabel,
+  serverRegionsLabel
+} from "../../../server-listing-metadata";
 
 export interface PublicServer {
   publicId: number;
@@ -31,6 +37,8 @@ export interface PublicServerCollection {
   limit: number;
   sort: "newest" | "players" | "name";
   region: string;
+  language: string;
+  query: string;
   total: number;
   totalPages: number;
   counts: Record<"all" | "online" | "offline", number>;
@@ -90,7 +98,7 @@ function metadataSummary(
 export function serverMetadataSummaries(server: { regions?: readonly string[]; languages?: readonly string[] }) {
   return [
     metadataSummary("Region", server.regions ?? [], "fa-solid fa-location-dot", serverRegionsLabel),
-    metadataSummary("Server language", server.languages ?? [], "fa-solid fa-language")
+    metadataSummary("Server language", server.languages ?? [], "fa-solid fa-language", serverLanguagesLabel)
   ];
 }
 
@@ -123,8 +131,8 @@ export function playerCountLabel(status?: StatusPresentation): string {
     return "-";
   }
 
-  if (typeof status?.playersMax === "number") {
-    return `${formatNumber(status.playersOnline ?? 0)} / ${formatNumber(status.playersMax)}`;
+  if (typeof status?.playersOnline === "number" && typeof status.playersMax === "number") {
+    return `${formatNumber(status.playersOnline)} / ${formatNumber(status.playersMax)}`;
   }
 
   if (typeof status?.playersOnline === "number") {
@@ -178,12 +186,26 @@ export function paginationControls(currentPage: number, totalPages: number): Pag
   return controls;
 }
 
-export function publicDirectoryPath(status: string, page: number, sort = "newest", basePath = "", region = ""): string {
+export function publicDirectoryPath(
+  status: string,
+  page: number,
+  sort = "newest",
+  basePath = "",
+  region = "",
+  language = "",
+  query = ""
+): string {
   const segments = status === "online" ? [] : [status];
   const regionFilter = normalizeServerRegionFilter(region);
+  const languageFilter = normalizeServerLanguageFilter(language);
+  const searchQuery = normalizeServerSearchQuery(query);
 
   if (regionFilter) {
     segments.push("region", regionFilter);
+  }
+
+  if (languageFilter) {
+    segments.push("language", languageFilter);
   }
 
   if (sort !== "newest") {
@@ -195,8 +217,13 @@ export function publicDirectoryPath(status: string, page: number, sort = "newest
   }
 
   const path = [basePath, ...segments].filter(Boolean).join("/");
+  const base = path ? `/${path.replace(/^\/+/, "")}` : "/";
 
-  return path ? `/${path.replace(/^\/+/, "")}` : "/";
+  if (!searchQuery) {
+    return base;
+  }
+
+  return `${base}?${new URLSearchParams({ q: searchQuery }).toString()}`;
 }
 
 export const DIRECTORY_UNAVAILABLE = {
@@ -204,20 +231,51 @@ export const DIRECTORY_UNAVAILABLE = {
   message: "Please try again soon."
 };
 
-export function emptyDirectoryState({ mode = "paged", status = "all", counts = {}, region = "" }: {
+export function emptyDirectoryState({ mode = "paged", status = "all", counts = {}, region = "", language = "", query = "" }: {
   mode?: string;
   status?: string;
   counts?: Partial<Record<"all" | "online" | "offline", number>>;
   region?: string;
+  language?: string;
+  query?: string;
 } = {}) {
   const allCount = Number(counts.all ?? 0);
+  const activeFilters = [region, language, query].filter(Boolean).length;
 
-  if (region && allCount === 0) {
-    return { title: "No servers match this region.", message: "Try another region or choose All regions.", icon: "fa-filter" };
+  if (activeFilters > 0 && allCount === 0) {
+    if (activeFilters > 1) {
+      return {
+        title: "No servers match these filters.",
+        message: "Try broadening your region, language, or search filters.",
+        icon: "fa-filter"
+      };
+    }
+
+    if (region) {
+      return { title: "No servers match this region.", message: "Try another region or choose All regions.", icon: "fa-filter" };
+    }
+
+    if (language) {
+      return { title: "No servers match this language.", message: "Try another language or choose All languages.", icon: "fa-filter" };
+    }
+
+    return {
+      title: `No servers match "${query}".`,
+      message: "Try a different keyword or clear the search filter.",
+      icon: "fa-magnifying-glass"
+    };
   }
 
   if (mode === "recent" || allCount === 0) {
     return { title: "No approved servers yet.", message: "Check back soon or submit your KingdomsX server for review.", icon: "fa-flag" };
+  }
+
+  if (activeFilters && (status === "online" || status === "offline")) {
+    return {
+      title: `No matching servers are ${status} right now.`,
+      message: `Try the ${status === "online" ? "Offline" : "Online"} or All filter.`,
+      icon: "fa-filter"
+    };
   }
 
   if (status === "online") {

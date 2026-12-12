@@ -1,8 +1,8 @@
 import { ApiError } from "./http";
 import { listingDescriptionLinkError } from "../../../src/server-listing-description";
 import {
+  normalizeServerLanguageFilter,
   SERVER_LANGUAGE_LIMIT,
-  SERVER_LANGUAGE_MAX_LENGTH,
   SERVER_REGIONS
 } from "../../../src/server-listing-metadata";
 
@@ -62,44 +62,30 @@ export function parseStoredServerRegions(value: string): string[] {
 
 function parseServerLanguages(value: unknown): string[] {
   if (!Array.isArray(value)) {
-    throw new ApiError(400, "Server languages must be a list of language names.");
+    throw new ApiError(400, "Server languages must be a list of supported languages.");
   }
 
   if (value.length > SERVER_LANGUAGE_LIMIT) {
     throw new ApiError(400, `Choose up to ${SERVER_LANGUAGE_LIMIT} server languages.`);
   }
 
-  const languages: string[] = [];
-  const seen = new Set<string>();
+  const languages = new Set<string>();
 
   for (const entry of value) {
     if (typeof entry !== "string") {
-      throw new ApiError(400, "Each server language must be a language name.");
+      throw new ApiError(400, "Choose supported server languages.");
     }
 
-    const language = entry.trim().replace(/\s+/g, " ");
+    const language = normalizeServerLanguageFilter(entry);
 
-    if (!language || language.length > SERVER_LANGUAGE_MAX_LENGTH) {
-      throw new ApiError(400, `Each server language must be between 1 and ${SERVER_LANGUAGE_MAX_LENGTH} characters.`);
+    if (!language) {
+      throw new ApiError(400, "Choose supported server languages.");
     }
 
-    if (/[\u0000-\u001f\u007f-\u009f]/u.test(language)) {
-      throw new ApiError(400, "Server language names must not contain control characters.");
-    }
-
-    if (language.includes(",")) {
-      throw new ApiError(400, "Each server language must be one name without commas. Use a name such as Chinese (Simplified).");
-    }
-
-    const key = language.toLowerCase();
-
-    if (!seen.has(key)) {
-      seen.add(key);
-      languages.push(language);
-    }
+    languages.add(language);
   }
 
-  return languages;
+  return [...languages];
 }
 
 export function parseStoredServerLanguages(value: string): string[] {

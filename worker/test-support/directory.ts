@@ -220,24 +220,26 @@ function stubFetch(handler: (request: Request) => Response | Promise<Response>):
   });
 }
 
-function stubSubmissionServices(includeStatusProvider = true): void {
-  stubFetch(async (request) => {
-    const hostname = new URL(request.url).hostname;
+function onlineStatus(): Response {
+  return Response.json({ online: true, players: { online: 1, max: 20 }, version: "26.2" });
+}
 
-    if (hostname === "challenges.cloudflare.com") {
+function stubStatusProvider(respond: false | (() => Response | Promise<Response>) = onlineStatus, allowTurnstile = false): void {
+  stubFetch((request) => {
+    if (allowTurnstile && request.method === "POST" && request.url === "https://challenges.cloudflare.com/turnstile/v0/siteverify") {
       return Response.json({ success: true, action: "server-submit" });
     }
 
-    if (includeStatusProvider && hostname === "api.mcsrvstat.us") {
-      return Response.json({
-        online: true,
-        players: { online: 1, max: 20 },
-        version: "26.2"
-      });
+    if (respond && request.method === "GET" && request.url.startsWith("https://api.mcsrvstat.us/3/")) {
+      return respond();
     }
 
     throw new Error(`Unexpected external request: ${request.method} ${request.url}`);
   });
+}
+
+function stubSubmissionServices(status: false | (() => Response | Promise<Response>) = onlineStatus): void {
+  stubStatusProvider(status, true);
 }
 
 function captureDiscordRequests(messageIds: string[]): CapturedRequest[] {
@@ -293,16 +295,22 @@ function assetBinding(requestedAssets: string[]): Fetcher {
           <meta property="og:url" content="https://kingdomsx.com/servers">
           <meta property="og:title" content="Test">
           <meta property="og:description" content="Test description">
+          <meta property="og:image:alt" content="KingdomsX plugin banner">
           <meta name="twitter:title" content="Test">
           <meta name="twitter:description" content="Test description">
+          <meta name="twitter:image:alt" content="KingdomsX plugin banner">
           <script type="application/ld+json" data-structured-data="webpage">{"@context":"https://schema.org","@type":"WebPage","url":"https://kingdomsx.com/servers","name":"Test"}</script>
         </head><body>
           <a class="btn btn-site" data-server-filter="all"></a>
           <a class="btn btn-site" data-server-filter="online"></a>
           <a class="btn btn-site" data-server-filter="offline"></a>
           <form data-server-sort-form></form>
-          <select data-server-sort><option value="newest" selected>Newest</option><option value="name">Name</option><option value="players">Players</option></select>
+          <input data-server-search type="search" name="q">
+          <a data-server-search-clear href="/online" hidden>Clear</a>
+          <a href="/" data-server-reset hidden>Reset</a>
           <select data-server-region name="region"><option value="" selected>All regions</option><option value="eu-west">EU West</option><option value="na-east">NA East</option><option value="oceania">Oceania</option></select>
+          <select data-server-language name="language"><option value="" selected>All languages</option><option value="en">English</option><option value="de">German</option><option value="ja">Japanese</option></select>
+          <select data-server-sort><option value="newest" selected>Newest</option><option value="players">Most players</option><option value="name">Name (A-Z)</option></select>
           <div data-server-list aria-busy="true">Skeleton</div>
           <nav data-server-pagination></nav>
           <noscript data-server-noscript>JavaScript required</noscript>
@@ -415,6 +423,7 @@ export {
   localDiscordEnv,
   localReviewDiscordEnv,
   stubFetch,
+  stubStatusProvider,
   stubSubmissionServices,
   captureDiscordRequests,
   workerRoute,

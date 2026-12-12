@@ -24,7 +24,7 @@ describe("Staff listing edits", () => {
     name: "Corrected listing name",
     description: "Staff corrected the description of the server listing.",
     regions: ["eu-west", "na-east"],
-    languages: ["English", "French"],
+    languages: ["en", "fr"],
     websiteUrl: "https://kingdomsx.com/",
     socialLinks: { discord: "https://discord.gg/kingdomsx" },
   };

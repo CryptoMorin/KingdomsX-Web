@@ -21,7 +21,13 @@ export function publicServerCardsHtml(items: PublicServer[], directoryOrigin?: s
 export function publicDirectoryHtml(data: PublicServerCollection, status: string, directoryOrigin: string, highlightedId?: number): string {
   return data.items.length
     ? publicServerCardsHtml(data.items, directoryOrigin, highlightedId)
-    : publicDirectoryStateHtml(emptyDirectoryState({ status, counts: data.counts, region: data.region }));
+    : publicDirectoryStateHtml(emptyDirectoryState({
+      status,
+      counts: data.counts,
+      region: data.region,
+      language: data.language,
+      query: data.query
+    }));
 }
 
 export function publicDirectoryStateHtml(state: { title: string; message: string; icon?: string }, isError = false): string {
@@ -44,7 +50,7 @@ export function publicPaginationHtml(data: PublicServerCollection, status: strin
 
     return control.disabled
       ? `<span class="${classes} disabled" aria-disabled="true">${content}</span>`
-      : `<a class="${classes}" href="${publicDirectoryPath(status, control.page, data.sort, "", data.region)}"${control.current ? ' aria-current="page"' : ""}>${content}</a>`;
+      : `<a class="${classes}" href="${escapeHtml(publicDirectoryPath(status, control.page, data.sort, "", data.region, data.language, data.query))}"${control.current ? ' aria-current="page"' : ""}>${content}</a>`;
   }).join("");
 }
 

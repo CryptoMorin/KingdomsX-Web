@@ -17,7 +17,7 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
-      - name: Install config editor browser
+      - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Audit dependencies
         run: npm audit --audit-level=high
@@ -29,6 +29,8 @@ jobs:
 
       - name: Test Cloudflare Worker
         run: npm run worker:test
+      - name: Test server directory in browser
+        run: npm run server-directory:browser:test
       - name: Check generated editor data
         run: npm run editor:snapshots:check
       - name: Test config editor

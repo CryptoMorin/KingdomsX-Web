@@ -315,6 +315,45 @@ export const fillManageModal = (modal, server, messages, feedback = "") => {
     );
   }
 
+  if (server.checkHealth?.offlineSince) {
+    const offlineDays = server.checkHealth.consecutiveOfflineDays;
+    const daysUntil = server.checkHealth.daysUntilAutoHide;
+    const secondaryParts = [];
+
+    if (typeof offlineDays === "number") {
+      secondaryParts.push(`${offlineDays}d offline`);
+    }
+
+    if (server.reviewStatus === "hidden_offline") {
+      secondaryParts.push("auto-hidden");
+    } else if (server.reviewStatus === "approved" && typeof daysUntil === "number") {
+      secondaryParts.push(daysUntil === 0 ? "hide on next offline check" : `hides in ${daysUntil}d`);
+    }
+
+    const offlineStat = createServerStat(
+      "Offline Since",
+      formatDate(server.checkHealth.offlineSince),
+      "fa-solid fa-clock",
+      "col",
+      secondaryParts.join(" \u00B7 ")
+    );
+    offlineStat.querySelector(".server-stat-value")?.classList.remove("text-truncate");
+    stats.append(offlineStat);
+  }
+
+  const statusContent = document.createElement("div");
+  statusContent.className = "d-flex flex-column gap-3";
+  statusContent.append(stats);
+
+  if (server.refreshError) {
+    statusContent.append(
+      createTextBlock(
+        `Last check failed (${server.refreshError})`,
+        "server-submit-notice is-warning mb-0 p-3 rounded-3"
+      )
+    );
+  }
+
   const submissionStats = document.createElement("div");
   submissionStats.className = "server-stats row row-cols-1 row-cols-md-2 g-2";
   submissionStats.append(
@@ -368,7 +407,7 @@ export const fillManageModal = (modal, server, messages, feedback = "") => {
     createModalSection("Overview", createOverview(server)),
     createModalSection("Description", description),
     createModalSection("Server Information", information),
-    createModalSection(`Server Status (${providerName(server.provider)})`, stats),
+    createModalSection(`Server Status (${providerName(server.provider)})`, statusContent),
     createModalSection("Website & Socials", socialsContent),
     createModalSection("Discord Embed", createDiscordEmbed(server)),
     createModalSection("Submission", submissionContent),
@@ -382,6 +421,12 @@ export const fillManageModal = (modal, server, messages, feedback = "") => {
   }
 
   body.append(...sections);
+
+  const refreshFeedback = createTextBlock("", "mb-0 text-danger w-100");
+  refreshFeedback.dataset.adminRefreshError = "";
+  refreshFeedback.setAttribute("role", "alert");
+  refreshFeedback.hidden = true;
+  footer.append(refreshFeedback);
 
   const refreshGroup = document.createElement("div");
   refreshGroup.className = "server-admin-footer-group d-flex flex-wrap gap-2";

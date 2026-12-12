@@ -5,7 +5,14 @@ import {
   PUBLIC_DIRECTORY_PAGE_SIZE
 } from "../config";
 import type { DirectoryEnv, PublicServerRow, PublicSort, PublicStatusFilter } from "../contracts";
+import { asciiLowerCase } from "../../../src/server-listing-metadata";
 import { SERVER_STATUS_SELECT_COLUMNS } from "../core/server-status-columns";
+
+export interface PublicListingFilters {
+  region?: string;
+  language?: string;
+  query?: string;
+}
 
 function publicSelectSql(whereSql: string, orderBySql: string, tail: string, extraColumns = ""): string {
   return `
@@ -45,6 +52,60 @@ function publicWhere(status: PublicStatusFilter): string {
 }
 
 const REGION_FILTER_SQL = "EXISTS (SELECT 1 FROM json_each(s.regions_json) server_region WHERE server_region.value = ?)";
+const LANGUAGE_FILTER_SQL = "EXISTS (SELECT 1 FROM json_each(s.languages_json) server_language WHERE server_language.value = ?)";
+const SEARCH_TOKEN_SQL = "(s.name LIKE ? ESCAPE '\\' OR s.description LIKE ? ESCAPE '\\' OR CASE WHEN s.port = 25565 THEN s.normalized_host ELSE s.normalized_host || ':' || s.port END LIKE ? ESCAPE '\\' OR COALESCE(ss.version_name, '') LIKE ? ESCAPE '\\')";
+
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
+function publicFilterSql(filters: PublicListingFilters): { sql: string; bindings: string[] } {
+  const clauses: string[] = [];
+  const bindings: string[] = [];
+
+  if (filters.region) {
+    clauses.push(REGION_FILTER_SQL);
+    bindings.push(filters.region);
+  }
+
+  if (filters.language) {
+    clauses.push(LANGUAGE_FILTER_SQL);
+    bindings.push(filters.language);
+  }
+
+  if (filters.query) {
+    const tokens: string[] = [];
+    const seen = new Set<string>();
+
+    for (const token of filters.query.split(" ")) {
+      if (!token) {
+        continue;
+      }
+
+      const key = asciiLowerCase(token);
+
+      if (seen.has(key)) {
+        continue;
+      }
+
+      seen.add(key);
+      tokens.push(token);
+
+      if (tokens.length === 5) {
+        break;
+      }
+    }
+
+    for (const token of tokens) {
+      const pattern = `%${escapeLikePattern(token)}%`;
+
+      clauses.push(SEARCH_TOKEN_SQL);
+      bindings.push(pattern, pattern, pattern, pattern);
+    }
+  }
+
+  return { sql: clauses.join(" AND "), bindings };
+}
 
 export async function listPublicServerRows(
   env: DirectoryEnv,
@@ -52,12 +113,14 @@ export async function listPublicServerRows(
   sort: PublicSort,
   limit: number,
   offset: number,
-  region = ""
+  filters: PublicListingFilters = {}
 ): Promise<PublicServerRow[]> {
+  const filter = publicFilterSql(filters);
+  const whereSql = filter.sql ? `${publicWhere(status)} AND ${filter.sql}` : publicWhere(status);
   const rows = await env.DB.prepare(
-    publicSelectSql(`${publicWhere(status)}${region ? ` AND ${REGION_FILTER_SQL}` : ""}`, publicOrderBy(sort), "LIMIT ? OFFSET ?")
+    publicSelectSql(whereSql, publicOrderBy(sort), "LIMIT ? OFFSET ?")
   )
-    .bind(...(region ? [region] : []), limit, offset)
+    .bind(...filter.bindings, limit, offset)
     .all<PublicServerRow>();
 
   return rows.results;
@@ -113,7 +176,7 @@ export async function getPublicPermalinkPage(env: DirectoryEnv, publicId: number
   // Read the target's page and the pagination counts in the same snapshot
   const [cards, totals] = await env.DB.batch<PublicServerRow & { page: number } | StatusTotals>([
     pageRows,
-    publicStatusCountsStatement(env, "")
+    publicStatusCountsStatement(env, {})
   ]);
   const rows = cards.results as (PublicServerRow & { page: number })[];
 
@@ -124,14 +187,19 @@ export async function getPublicPermalinkPage(env: DirectoryEnv, publicId: number
 
 export async function publicStatusCounts(
   env: DirectoryEnv,
-  region = ""
+  filters: PublicListingFilters = {}
 ): Promise<Record<PublicStatusFilter, number>> {
-  const row = await publicStatusCountsStatement(env, region).first<StatusTotals>();
+  const row = await publicStatusCountsStatement(env, filters).first<StatusTotals>();
 
   return statusCounts(row);
 }
 
-function publicStatusCountsStatement(env: DirectoryEnv, region: string): D1PreparedStatement {
+function publicStatusCountsStatement(
+  env: DirectoryEnv,
+  filters: PublicListingFilters
+): D1PreparedStatement {
+  const filter = publicFilterSql(filters);
+
   return env.DB.prepare(
     `
     SELECT
@@ -140,9 +208,9 @@ function publicStatusCountsStatement(env: DirectoryEnv, region: string): D1Prepa
       COALESCE(SUM(CASE WHEN COALESCE(ss.online, 0) = 0 THEN 1 ELSE 0 END), 0) AS offline_total
     FROM servers s
     LEFT JOIN server_status ss ON ss.server_id = s.id
-    WHERE s.status = 'approved'${region ? ` AND ${REGION_FILTER_SQL}` : ""}
+    WHERE s.status = 'approved'${filter.sql ? ` AND ${filter.sql}` : ""}
   `
-  ).bind(...(region ? [region] : []));
+  ).bind(...filter.bindings);
 }
 
 function statusCounts(row: StatusTotals | null | undefined): Record<PublicStatusFilter, number> {

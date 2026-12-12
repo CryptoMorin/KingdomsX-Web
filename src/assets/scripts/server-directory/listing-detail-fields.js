@@ -1,17 +1,14 @@
 import { Dropdown } from "bootstrap";
+import { createLanguageMenu, createOptionLabel } from "./language-picker.js";
 import { listingDescriptionLinkError } from "../../../server-listing-description";
 import {
   SERVER_LANGUAGE_LIMIT,
-  SERVER_LANGUAGE_MAX_LENGTH,
+  SERVER_LANGUAGES,
   SERVER_REGIONS,
+  serverLanguagesLabel,
   serverRegionsLabel,
 } from "../../../server-listing-metadata";
 import { readSocialFormValues, readSocialValues, SERVER_DESCRIPTION_LIMIT, SOCIAL_PLATFORMS } from "./ui.js";
-
-export const readLanguagesInput = (value) => String(value ?? "")
-  .split(",")
-  .map((language) => language.trim().replace(/\s+/g, " "))
-  .filter(Boolean);
 
 const field = (name, label, options = {}) => {
   const wrap = document.createElement("div");
@@ -102,7 +99,7 @@ const field = (name, label, options = {}) => {
   return wrap;
 };
 
-const createRegionsField = (item = null) => {
+const createMetadataPicker = (name, title, help) => {
   const wrap = document.createElement("div");
   wrap.className = "col-md-6";
   const picker = document.createElement("div");
@@ -111,67 +108,116 @@ const createRegionsField = (item = null) => {
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "form-select dark-select server-submit-region-toggle text-start w-100";
-  toggle.id = "server-regions";
+  toggle.id = `server-${name}`;
   toggle.dataset.bsToggle = "dropdown";
-  toggle.dataset.serverRegionsToggle = "";
-  toggle.setAttribute("aria-label", "Server region(s)");
   toggle.setAttribute("aria-expanded", "false");
-  toggle.setAttribute("aria-controls", "server-regions-options");
-  toggle.setAttribute("aria-describedby", "server-regions-instructions");
 
   const instructions = document.createElement("span");
   instructions.className = "visually-hidden";
-  instructions.id = "server-regions-instructions";
-  instructions.textContent = "Required. Select one or more server regions.";
+  instructions.id = `${toggle.id}-instructions`;
+  instructions.textContent = help;
+  toggle.setAttribute("aria-describedby", instructions.id);
 
   const summary = document.createElement("span");
   summary.className = "d-block text-truncate";
+  summary.id = `${toggle.id}-summary`;
   toggle.append(summary);
 
   const label = document.createElement("label");
+  label.id = `${toggle.id}-label`;
   label.htmlFor = toggle.id;
-  label.textContent = "Server region(s)";
+  label.textContent = title;
+  toggle.setAttribute("aria-labelledby", `${label.id} ${summary.id}`);
 
   const menu = document.createElement("div");
-  menu.className = "dropdown-menu server-submit-region-menu w-100 p-2 overflow-y-auto";
-  menu.id = "server-regions-options";
+  menu.className = "dropdown-menu server-submit-region-menu w-100";
+  menu.id = `${toggle.id}-options`;
   menu.setAttribute("role", "group");
-  menu.setAttribute("aria-label", "Server regions");
+  menu.setAttribute("aria-labelledby", label.id);
+  toggle.setAttribute("aria-controls", menu.id);
+  picker.append(toggle, label, instructions, menu);
+  wrap.append(picker);
+
+  const dropdown = Dropdown.getOrCreateInstance(toggle, { autoClose: "outside" });
+  picker.addEventListener("focusout", (event) => {
+    if (event.relatedTarget && !picker.contains(event.relatedTarget)) {
+      dropdown.hide();
+    }
+  });
+
+  const checkboxes = [];
+  const createOption = (entry, checked) => {
+    const option = document.createElement("label");
+    option.className = "dropdown-item form-check align-items-center gap-2 py-2 ps-2 pe-3 mb-0 rounded-2";
+    option.tabIndex = -1;
+    const checkbox = document.createElement("input");
+    checkbox.className = "form-check-input flex-shrink-0 m-0";
+    checkbox.type = "checkbox";
+    checkbox.name = name;
+    checkbox.value = entry.value;
+    checkbox.checked = checked;
+    // Bootstrap arrow navigation focuses menu items, so move focus to their checkboxes
+    option.addEventListener("focus", () => checkbox.focus());
+    option.append(checkbox, createOptionLabel(entry));
+    checkboxes.push(checkbox);
+
+    return option;
+  };
+
+  menu.addEventListener("keydown", (event) => {
+    if (event.target.type !== "checkbox") {
+      return;
+    }
+
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.target.click();
+      return;
+    }
+
+    const visible = checkboxes.filter((input) => !input.disabled && !input.parentElement.hidden);
+    const index = visible.indexOf(event.target);
+    const nextIndex = {
+      ArrowDown: (index + 1) % visible.length,
+      ArrowUp: (index - 1 + visible.length) % visible.length,
+      Home: 0,
+      End: visible.length - 1,
+    }[event.key];
+
+    if (nextIndex !== undefined) {
+      event.preventDefault();
+      visible[nextIndex]?.focus();
+    }
+  });
+
+  const selectedValues = () => checkboxes.filter((input) => input.checked).map((input) => input.value);
+  const setSummary = (value) => {
+    summary.textContent = value;
+    toggle.title = value;
+  };
+
+  return { wrap, toggle, menu, dropdown, instructions, checkboxes, createOption, selectedValues, setSummary };
+};
+
+const createRegionsField = (item) => {
+  const { wrap, toggle, menu, dropdown, instructions, checkboxes, createOption, selectedValues, setSummary } =
+    createMetadataPicker("regions", "Server region(s)", "Required. Select one or more server regions.");
+  toggle.dataset.serverRegionsToggle = "";
+  menu.classList.add("p-2", "overflow-y-auto");
+  for (const region of SERVER_REGIONS) {
+    menu.append(createOption(region, item?.regions?.includes(region.value) ?? false));
+  }
 
   const invalid = document.createElement("p");
   invalid.className = "invalid-feedback mb-0";
   invalid.id = "server-regions-error";
   invalid.textContent = "Select at least one server region.";
   invalid.setAttribute("role", "alert");
-
-  picker.append(toggle, label, instructions, menu);
-  wrap.append(picker, invalid);
-  const dropdown = Dropdown.getOrCreateInstance(toggle, { autoClose: "outside" });
-  const checkboxes = SERVER_REGIONS.map(({ value, label }) => {
-    const option = document.createElement("label");
-    option.className = "dropdown-item form-check d-flex align-items-center gap-2 py-2 ps-2 pe-3 mb-0 rounded-2";
-    option.tabIndex = -1;
-    const checkbox = document.createElement("input");
-    checkbox.className = "form-check-input flex-shrink-0 m-0";
-    checkbox.type = "checkbox";
-    checkbox.name = "regions";
-    checkbox.value = value;
-    checkbox.checked = item?.regions?.includes(value) ?? false;
-    // Bootstrap arrow navigation focuses menu items, so move focus to their checkboxes
-    option.addEventListener("focus", () => checkbox.focus());
-    const text = document.createElement("span");
-    text.textContent = label;
-    option.append(checkbox, text);
-    menu.append(option);
-
-    return checkbox;
-  });
+  wrap.append(invalid);
 
   const updateRegions = () => {
-    const selected = checkboxes.filter((checkbox) => checkbox.checked).map((checkbox) => checkbox.value);
-    const label = selected.length ? serverRegionsLabel(selected) : "Select server region(s)";
-    summary.textContent = label;
-    toggle.title = label;
+    const selected = selectedValues();
+    setSummary(selected.length ? serverRegionsLabel(selected) : "Select server region(s)");
     checkboxes[0].setCustomValidity(selected.length ? "" : invalid.textContent);
 
     if (selected.length) {
@@ -181,26 +227,7 @@ const createRegionsField = (item = null) => {
     }
   };
 
-  checkboxes.forEach((checkbox, index) => {
-    checkbox.addEventListener("change", updateRegions);
-    checkbox.addEventListener("keydown", (event) => {
-      const nextIndex = {
-        ArrowDown: (index + 1) % checkboxes.length,
-        ArrowUp: (index - 1 + checkboxes.length) % checkboxes.length,
-        Home: 0,
-        End: checkboxes.length - 1,
-      }[event.key];
-
-      if (nextIndex !== undefined) {
-        event.preventDefault();
-        event.stopPropagation();
-        checkboxes[nextIndex].focus();
-      } else if (event.key === "Enter") {
-        event.preventDefault();
-        checkbox.click();
-      }
-    });
-  });
+  menu.addEventListener("change", updateRegions);
   checkboxes[0].addEventListener("invalid", (event) => {
     event.preventDefault();
     invalid.classList.add("d-block");
@@ -209,12 +236,49 @@ const createRegionsField = (item = null) => {
     dropdown.show();
     checkboxes[0].focus();
   });
-  picker.addEventListener("focusout", (event) => {
-    if (event.relatedTarget && !picker.contains(event.relatedTarget)) {
-      dropdown.hide();
-    }
-  });
   updateRegions();
+
+  return wrap;
+};
+
+const createLanguagesField = (item) => {
+  const { wrap, toggle, menu, checkboxes, createOption, selectedValues, setSummary } =
+    createMetadataPicker("languages", "Server language(s)", `Optional. Select up to ${SERVER_LANGUAGE_LIMIT} server languages.`);
+  toggle.dataset.serverLanguagesToggle = "";
+  menu.classList.add("server-submit-language-menu", "p-0", "overflow-hidden");
+
+  const initialLanguages = new Set(item?.languages ?? []);
+  const { header, search } = createLanguageMenu(menu, toggle, SERVER_LANGUAGES, (entry) =>
+    createOption(entry, initialLanguages.has(entry.value))
+  );
+
+  const clearButton = document.createElement("button");
+  clearButton.type = "button";
+  clearButton.className = "btn btn-site btn-site-sm w-auto flex-shrink-0";
+  clearButton.textContent = "Clear";
+  header.append(clearButton);
+
+  const updateLanguages = () => {
+    const selected = selectedValues();
+    const atLimit = selected.length >= SERVER_LANGUAGE_LIMIT;
+    setSummary(selected.length ? serverLanguagesLabel(selected) : "Select server language(s)");
+    clearButton.hidden = selected.length === 0;
+
+    checkboxes.forEach((checkbox) => {
+      checkbox.disabled = atLimit && !checkbox.checked;
+    });
+  };
+
+  clearButton.addEventListener("click", () => {
+    checkboxes.forEach((checkbox) => {
+      checkbox.checked = false;
+    });
+    updateLanguages();
+    search.focus();
+  });
+
+  menu.addEventListener("change", updateLanguages);
+  updateLanguages();
 
   return wrap;
 };
@@ -222,11 +286,7 @@ const createRegionsField = (item = null) => {
 export const createListingMetadataFields = (item = null) => {
   return [
     createRegionsField(item),
-    field("languages", "Server language(s)", {
-      value: item?.languages?.join(", "),
-      maxLength: SERVER_LANGUAGE_LIMIT * SERVER_LANGUAGE_MAX_LENGTH + (SERVER_LANGUAGE_LIMIT - 1) * 2,
-      placeholder: "English, or: Spanish, French",
-    }),
+    createLanguagesField(item),
   ];
 };
 
@@ -258,7 +318,7 @@ export const publicDetailsPayload = (form) => {
   return {
     description: String(formData.get("description") ?? ""),
     regions: formData.getAll("regions"),
-    languages: readLanguagesInput(formData.get("languages")),
+    languages: formData.getAll("languages"),
     websiteUrl: String(formData.get("websiteUrl") ?? ""),
     socialLinks: readSocialFormValues(formData),
   };

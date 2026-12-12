@@ -6,7 +6,7 @@ import {
   resetDatabase,
   seedOwnedServer,
   seedSubmitter,
-  stubFetch,
+  stubSubmissionServices,
   testEnv,
   verifyPlugin
 } from "../test-support/directory";
@@ -18,20 +18,10 @@ afterEach(() => vi.restoreAllMocks());
 const description = "This server has a sufficiently long description for another review.";
 
 function statusAfter(change: () => Promise<void>) {
-  stubFetch(async (request) => {
-    const hostname = new URL(request.url).hostname;
+  stubSubmissionServices(async () => {
+    await change();
 
-    if (hostname === "challenges.cloudflare.com") {
-      return Response.json({ success: true, action: "server-submit" });
-    }
-
-    if (hostname === "api.mcsrvstat.us") {
-      await change();
-
-      return Response.json({ online: true, players: { online: 1, max: 20 }, version: "26.2" });
-    }
-
-    throw new Error(`Unexpected external request: ${request.method} ${request.url}`);
+    return Response.json({ online: true, players: { online: 1, max: 20 }, version: "26.2" });
   });
 }
 
@@ -76,6 +66,39 @@ describe("Submission conflicts", () => {
     expect(await testEnv.DB.prepare("SELECT id FROM submissions WHERE owner_account_id = 'account-reclaim-request'").first()).toBeNull();
     expect(await testEnv.DB.prepare("SELECT server_id FROM server_status WHERE server_id = 'server-reclaim-original'").first()).toBeNull();
     expect(await testEnv.DB.prepare("SELECT id FROM moderation_events WHERE server_id = 'server-reclaim-original' AND action = 'submitted'").first()).toBeNull();
+  });
+
+  it("preserves a newer offline check during same-address resubmission", async () => {
+    const cookie = await seedSubmitter("newer-check");
+    await seedOwnedServer("newer-check", "rejected");
+    const address = "play-newer-check.kingdomsx.com";
+    const challenge = await createChallenge(cookie, address);
+    expect((await verifyPlugin(String(challenge.code))).status).toBe(200);
+
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const checkedAt = new Date(start + 1000).toISOString();
+
+    statusAfter(async () => {
+      await testEnv.DB.prepare("INSERT INTO server_status (server_id, online, checked_at) VALUES ('server-newer-check', 0, ?)")
+        .bind(checkedAt).run();
+      clock.mockReturnValue(start + 2000);
+    });
+
+    const response = await jsonApi("/api/servers/me/resubmit", "POST", {
+      name: "Newer check",
+      address,
+      description,
+      verificationChallengeId: challenge.id,
+      turnstileToken: "test-token"
+    }, { cookie });
+
+    expect(response.status).toBe(409);
+    expect(await testEnv.DB.prepare("SELECT status FROM servers WHERE id = 'server-newer-check'").first("status")).toBe("rejected");
+    expect(await testEnv.DB.prepare("SELECT online, checked_at FROM server_status WHERE server_id = 'server-newer-check'").first())
+      .toEqual({ online: 0, checked_at: checkedAt });
+    expect(await testEnv.DB.prepare("SELECT status FROM server_verification_challenges WHERE id = ?").bind(challenge.id).first("status"))
+      .toBe("verified");
   });
 
   it("keeps a staff suspension made while a resubmission is being checked", async () => {

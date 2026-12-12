@@ -156,20 +156,28 @@ async function createVerificationChallenge(
   }
 
   const body = await readJsonObject(request);
-  const name = stringField(body, "name", 80);
-  const address = stringField(body, "address", 255);
-  const description = stringField(body, "description", SUBMISSION_DESCRIPTION_MAX_LENGTH);
-  const port = parsePortField(body.port);
+  const ownedServer = await getOwnedVerificationContext(env, session.account.id);
+  const restoreTarget = body.restoreListing === true ? ownedServer : null;
+
+  if (body.restoreListing === true && restoreTarget?.status !== "hidden_offline") {
+    throw new ApiError(409, "Only listings hidden for downtime can be restored here.");
+  }
+
+  const name = restoreTarget?.name ?? stringField(body, "name", 80);
+  const address = restoreTarget?.normalized_host ?? stringField(body, "address", 255);
+  const port = restoreTarget?.port ?? parsePortField(body.port);
   const normalized = normalizeAddress(address, port);
 
-  validateListingNameAndDescription(name, description);
+  if (!restoreTarget) {
+    const description = stringField(body, "description", SUBMISSION_DESCRIPTION_MAX_LENGTH);
+    validateListingNameAndDescription(name, description);
+  }
 
   if (!normalized.ok) {
     throw new ApiError(400, normalized.error);
   }
 
   const timestamp = nowIso();
-  const ownedServer = await getOwnedVerificationContext(env, session.account.id);
   const pendingChallenge = await getPendingChallenge(env, session.account.id);
 
   if (pendingChallenge) {
@@ -202,12 +210,12 @@ async function createVerificationChallenge(
     rejectionRequiresReverification(ownedServer.rejection_reason_code)
       ? (ownedServer.rejected_at ?? ownedServer.updated_at)
       : null;
+  const verificationRequiredAfter = restoreTarget?.updated_at ?? latestRejectionAt;
   const reusableVerifiedAfter =
-    latestRejectionAt && latestRejectionAt > proofLifetimeCutoff
-      ? latestRejectionAt
+    verificationRequiredAfter && verificationRequiredAfter > proofLifetimeCutoff
+      ? verificationRequiredAfter
       : proofLifetimeCutoff;
 
-  // After staff rejection, only proof newer than the rejection counts as "reusable"
   const existingVerifiedChallenge = await getReusableVerifiedChallenge(
     env,
     session.account.id,

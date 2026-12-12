@@ -7,7 +7,7 @@ export const createVerificationController = ({
   form,
   reviewRow,
   reviewAction,
-  state: { canKeepPreviousVerification, currentState, timers },
+  state: { canKeepPreviousVerification, currentState, timers, restoreListingVersion = null },
   page: { apiUrl, messages, showToast },
   render: {
     isValidPublicServerAddress,
@@ -27,7 +27,7 @@ export const createVerificationController = ({
   let verificationBusy = false;
   const verificationOwnerId = String(currentState?.user?.id ?? "");
   const verificationStorageKey = verificationOwnerId
-    ? `${VERIFICATION_STORAGE_KEY}:${verificationOwnerId}`
+    ? `${VERIFICATION_STORAGE_KEY}:${verificationOwnerId}${restoreListingVersion ? ":restore" : ""}`
     : VERIFICATION_STORAGE_KEY;
 
   const verificationIdentityMatches = () => {
@@ -62,6 +62,7 @@ export const createVerificationController = ({
         verificationStorageKey,
         JSON.stringify({
           ownerId: verificationOwnerId,
+          restoreListingVersion,
           verification: activeVerification,
           identity: activeVerificationIdentity,
           pollCount: verificationPollCount,
@@ -96,7 +97,8 @@ export const createVerificationController = ({
       if (
         !parsed?.verification?.id ||
         !parsed?.identity ||
-        parsed.ownerId !== verificationOwnerId
+        parsed.ownerId !== verificationOwnerId ||
+        (parsed.restoreListingVersion ?? null) !== restoreListingVersion
       ) {
         clearStoredVerification();
 
@@ -318,8 +320,7 @@ export const createVerificationController = ({
     }
   };
 
-  // Queue a new proof challenge
-  const generateVerification = async () => {
+  const validateVerificationFields = () => {
     const address = form.elements.namedItem("address");
     const port = form.elements.namedItem("port");
     const name = form.elements.namedItem("name");
@@ -362,6 +363,14 @@ export const createVerificationController = ({
       });
       firstInvalidControl?.focus();
 
+      return false;
+    }
+
+    return true;
+  };
+
+  const generateVerification = async () => {
+    if (!restoreListingVersion && !validateVerificationFields()) {
       return;
     }
 
@@ -380,6 +389,12 @@ export const createVerificationController = ({
 
     try {
       const formData = new FormData(form);
+      const payload = restoreListingVersion ? { restoreListing: true } : {
+        name: String(formData.get("name") ?? ""),
+        address: String(formData.get("address") ?? ""),
+        port: String(formData.get("port") ?? ""),
+        description: String(formData.get("description") ?? ""),
+      };
       const response = await fetch(apiUrl("/api/servers/verification-challenges"), {
         method: "POST",
         credentials: "include",
@@ -387,12 +402,7 @@ export const createVerificationController = ({
           "content-type": "application/json",
           accept: "application/json",
         },
-        body: JSON.stringify({
-          name: String(formData.get("name") ?? ""),
-          address: String(formData.get("address") ?? ""),
-          port: String(formData.get("port") ?? ""),
-          description: String(formData.get("description") ?? ""),
-        })
+        body: JSON.stringify(payload)
       });
       const data = await response.json().catch(() => ({}));
 
@@ -549,6 +559,13 @@ export const createVerificationController = ({
 
   const verificationStatusCopy = (status) => {
     if (status === "verified") {
+      if (restoreListingVersion) {
+        return {
+          title: messages.submit.verification.verifiedTitle,
+          message: messages.submit.verification.verifiedRestoreMessage,
+        };
+      }
+
       return {
         title: messages.submit.verification.verifiedTitle,
         message: activeVerification.previouslyVerified
