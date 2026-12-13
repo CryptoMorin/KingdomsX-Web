@@ -139,6 +139,7 @@
   line-height: 1;
 }
 
+/*
 .servers-search-clear:not([hidden]) {
   display: inline-flex;
 }
@@ -179,7 +180,11 @@
   color: #fff8ea;
 }
 
-.servers-noscript-controls:not([hidden]),
+.servers-noscript-controls:not([hidden]) {
+  display: flex;
+}
+*/
+
 [data-filter-chips]:not([hidden]) {
   display: flex;
 }
@@ -193,10 +198,6 @@
 
 .servers-filter-chip i {
   color: var(--amber);
-}
-
-[data-server-filters-toggle]:not([hidden]) {
-  display: inline-flex;
 }
 
 .servers-filter-menu {

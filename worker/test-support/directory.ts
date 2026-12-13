@@ -304,13 +304,7 @@ function assetBinding(requestedAssets: string[]): Fetcher {
           <a class="btn btn-site" data-server-filter="all"></a>
           <a class="btn btn-site" data-server-filter="online"></a>
           <a class="btn btn-site" data-server-filter="offline"></a>
-          <form data-server-sort-form></form>
-          <input data-server-search type="search" name="q">
-          <a data-server-search-clear href="/online" hidden>Clear</a>
-          <a href="/" data-server-reset hidden>Reset</a>
-          <select data-server-region name="region"><option value="" selected>All regions</option><option value="eu-west">EU West</option><option value="na-east">NA East</option><option value="oceania">Oceania</option></select>
-          <select data-server-language name="language"><option value="" selected>All languages</option><option value="en">English</option><option value="de">German</option><option value="ja">Japanese</option></select>
-          <select data-server-sort><option value="newest" selected>Newest</option><option value="players">Most players</option><option value="name">Name (A-Z)</option></select>
+          <button class="btn btn-site d-inline-flex" type="button" data-server-filters-toggle>Search &amp; Filters</button>
           <div data-server-list aria-busy="true">Skeleton</div>
           <nav data-server-pagination></nav>
           <noscript data-server-noscript>JavaScript required</noscript>

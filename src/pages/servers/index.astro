@@ -6,7 +6,7 @@ import SectionOrnament from "../../components/SectionOrnament.astro";
 import ServerCardSkeletons from "../../components/ServerCardSkeletons.astro";
 import ServerFiltersModal from "../../components/ServerFiltersModal.astro";
 import { SITE } from "../../config";
-import { SERVER_LANGUAGES, SERVER_REGIONS, SERVER_SEARCH_MAX_LENGTH, SERVER_SORT_OPTIONS } from "../../server-listing-metadata";
+// import { SERVER_LANGUAGES, SERVER_REGIONS, SERVER_SEARCH_MAX_LENGTH, SERVER_SORT_OPTIONS } from "../../server-listing-metadata";
 import "../../assets/styles/server-cards.css";
 import "../../assets/styles/server-directory.css";
 
@@ -51,17 +51,17 @@ const pageDescription = "Browse public servers running KingdomsX, whether you wa
                 <a class="btn btn-site" href={filterUrl("offline")} data-server-filter="offline">Offline</a>
               </div>
               <button
-                class="btn btn-site align-items-center justify-content-center gap-2 flex-grow-1 flex-lg-grow-0"
+                class="btn btn-site d-inline-flex align-items-center justify-content-center gap-2 flex-grow-1 flex-lg-grow-0"
                 type="button"
                 data-bs-toggle="modal"
                 data-bs-target="#servers-filters-modal"
                 data-server-filters-toggle
-                hidden
               >
                 <i class="fa-solid fa-sliders servers-toolbar-control-icon" aria-hidden="true"></i>
                 Search &amp; Filters
                 <span class="servers-filters-count" hidden></span>
               </button>
+              {/*
               <form class="servers-noscript-controls align-items-stretch gap-2 flex-wrap" method="get" action={filterUrl("online")} data-server-sort-form>
                 <label class="visually-hidden" for="servers-region">Filter servers by region</label>
                 <select class="form-select dark-select servers-noscript-select" id="servers-region" name="region" data-server-region aria-label="Filter servers by region">
@@ -101,6 +101,7 @@ const pageDescription = "Browse public servers running KingdomsX, whether you wa
                 <button class="btn btn-site w-auto" type="submit">Apply filters</button>
                 <a class="btn btn-site w-auto" href={filterUrl("online")} data-server-reset hidden>Reset</a>
               </form>
+              */}
             </div>
             <a class="btn btn-site btn-site-primary d-inline-flex align-items-center justify-content-center gap-2 fw-bold ms-lg-auto flex-shrink-0 text-nowrap" href={SITE.serverSubmit}>
               <i class="fa-solid fa-plus" aria-hidden="true"></i> Submit Your Server

@@ -486,7 +486,7 @@ function rewriteDirectoryMetadata(
     ? data.items.find((item) => item.publicId === highlightedId) ?? null
     : null;
   const statusLabel = route.status === "all" ? "All" : route.status === "offline" ? "Offline" : "Online";
-  const hasActiveFilters = route.status !== "online" || route.sort !== "newest" || Boolean(route.region || route.language || route.query);
+  // const hasActiveFilters = route.status !== "online" || route.sort !== "newest" || Boolean(route.region || route.language || route.query);
   const pageLabel = route.page > 1 ? ` - Page ${route.page}` : "";
   const titlePrefix = route.status === "online" ? "Servers" : `${statusLabel} Servers`;
   const title = highlightedServer
@@ -575,6 +575,7 @@ function rewriteDirectoryMetadata(
         }
       }
     })
+    /*
     .on('[data-server-sort] option', new SelectedOptionHandler(route.sort))
     .on('[data-server-region] option', new SelectedOptionHandler(route.region))
     .on('[data-server-language] option', new SelectedOptionHandler(route.language))
@@ -592,6 +593,7 @@ function rewriteDirectoryMetadata(
       }
     })
     .on('[data-server-sort-form]', new AttributeHandler("action", directoryPath(route.status, 1)))
+    */
     .on('[data-server-noscript]', { element(element) { element.remove(); } })
     .transform(
       new Response(response.body, {
@@ -602,6 +604,7 @@ function rewriteDirectoryMetadata(
     );
 }
 
+/*
 class SelectedOptionHandler implements HTMLRewriterElementContentHandlers {
   constructor(private readonly value: string) {}
 
@@ -613,6 +616,7 @@ class SelectedOptionHandler implements HTMLRewriterElementContentHandlers {
     }
   }
 }
+*/
 
 class AttributeHandler implements HTMLRewriterElementContentHandlers {
   constructor(
@@ -641,6 +645,7 @@ class ScriptContentHandler implements HTMLRewriterElementContentHandlers {
   }
 }
 
+/*
 function setElementHidden(element: Element, hidden: boolean): void {
   if (hidden) {
     element.setAttribute("hidden", "");
@@ -648,6 +653,7 @@ function setElementHidden(element: Element, hidden: boolean): void {
     element.removeAttribute("hidden");
   }
 }
+*/
 
 function permalinkMetaDescription(server: PublicServer): string {
   const parts = [server.description];

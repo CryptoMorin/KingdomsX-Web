@@ -262,10 +262,9 @@ export const initDirectoryFilters = () => {
   const modal = document.querySelector("#servers-filters-modal");
   const form = modal?.querySelector("form");
   const trigger = document.querySelector("[data-server-filters-toggle]");
-  const fallback = document.querySelector("[data-server-sort-form]");
   const filters = document.querySelector("[data-server-filters]");
 
-  if (!form || !(trigger instanceof HTMLButtonElement) || !(fallback instanceof HTMLFormElement))
+  if (!form || !(trigger instanceof HTMLButtonElement))
     return;
 
   Modal.getOrCreateInstance(modal);
@@ -317,7 +316,5 @@ export const initDirectoryFilters = () => {
     badge.hidden = !count;
     badge.textContent = String(count);
     trigger.setAttribute("aria-label", count ? `Search & Filters (${count} active)` : "Search & Filters");
-    fallback.hidden = true;
-    trigger.hidden = false;
   };
 };

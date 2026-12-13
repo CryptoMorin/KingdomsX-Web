@@ -1,5 +1,15 @@
 import { expect, test } from "@playwright/test";
 
+test.describe("initial server directory toolbar", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("renders Search & Filters immediately without fallback filter controls", async ({ page }) => {
+    await page.goto("/servers");
+    await expect(page.locator("[data-server-filters-toggle]")).toBeVisible();
+    await expect(page.locator("[data-server-sort-form], .servers-noscript-controls")).toHaveCount(0);
+  });
+});
+
 test("language codes select exact matches and filter links retain the other choices @responsive", async ({ page }) => {
   await page.route("**/api/servers?*", (route) => route.fulfill({
     json: { items: [], totalPages: 1, counts: { all: 1, online: 0, offline: 1 } }

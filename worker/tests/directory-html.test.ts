@@ -174,9 +174,6 @@ describe("public directory HTML", () => {
     const firstHtml = await first.text();
     expect(first.headers.get("x-robots-tag")).toBe("index, follow, max-image-preview:large");
     expect(firstHtml).toContain('href="/page/2"');
-    expect(firstHtml).toContain('value="newest" selected');
-    expect(firstHtml.match(/<a[^>]*data-server-search-clear[^>]*>/)?.[0]).toContain(" hidden");
-    expect(firstHtml.match(/<a[^>]*data-server-reset[^>]*>/)?.[0]).toContain(" hidden");
 
     const second = await page("/page/2");
     const html = await second.text();
@@ -195,12 +192,7 @@ describe("public directory HTML", () => {
 
     const sorted = await page("/all/sort/name");
     const sortedHtml = await sorted.text();
-    expect(sortedHtml).toContain('data-server-sort-form action="/all"');
-    expect(sortedHtml).toContain('value="name" selected');
     expect(sortedHtml).toContain('href="/offline/sort/name"');
-    const sortedReset = sortedHtml.match(/<a[^>]*data-server-reset[^>]*>/)?.[0];
-    expect(sortedReset).not.toContain(" hidden");
-    expect(sortedReset).toContain('href="/"');
   });
 
   it("redirects by ID after an offline listing is renamed and moves to a later page", async () => {
@@ -324,7 +316,6 @@ describe("public directory HTML", () => {
     expect(html.match(/<article /g)).toHaveLength(8);
     expect(html).toContain('href="/region/eu-west/page/2"');
     expect(html).toContain('href="/offline/region/eu-west"');
-    expect(html).toContain('value="eu-west" selected');
     expect(html).not.toContain("play-regional-9.kingdomsx.com");
 
     const second = await page("/all/region/eu-west/sort/name/page/2");
@@ -333,15 +324,13 @@ describe("public directory HTML", () => {
     expect(second.status).toBe(200);
     expect(secondHtml.match(/<article /g)).toHaveLength(1);
     expect(secondHtml).toContain('href="/all/region/eu-west/sort/name"');
-    expect(secondHtml).toContain('data-server-sort-form action="/all"');
-    expect(secondHtml).toContain('value="name" selected');
 
     const empty = await page("/region/oceania");
     expect(empty.status).toBe(200);
     expect(await empty.text()).toContain("No servers match this region.");
   });
 
-  it("redirects the native filter form to the clean directory URL", async () => {
+  it("redirects query-parameter filters to the clean directory URL", async () => {
     const response = await page("/all?region=eu-west&language=en&sort=name&q=+Kingdoms++Survival+");
 
     expect(response.status).toBe(301);
@@ -372,13 +361,9 @@ describe("public directory HTML", () => {
     expect(filtered.status).toBe(200);
     expect(filtered.headers.get("x-robots-tag")).toBe("noindex, follow");
     expect(filtered.headers.get("link")).toBe(`<${origin}/region/eu-west/language/de?q=kingdoms>; rel="canonical"`);
-    expect(html).toContain('value="de" selected');
-    expect(html).toContain('value="kingdoms"');
     expect(html).toContain("German Kingdoms");
     expect(html).not.toContain("English Realm");
     expect(html).toContain('href="/offline/region/eu-west/language/de?q=kingdoms"');
-    expect(html).toContain('href="/region/eu-west/language/de"');
-    expect(html.match(/<a[^>]*data-server-search-clear[^>]*>/)?.[0]).not.toContain(" hidden");
 
     const emptyLang = await page("/language/ja");
     expect(emptyLang.status).toBe(200);
@@ -386,7 +371,7 @@ describe("public directory HTML", () => {
     expect((await page("/language/not-a-code")).status).toBe(404);
   });
 
-  it("escapes the search query in the input and empty results message", async () => {
+  it("escapes the search query in the empty results message", async () => {
     const emptySearch = await page("/all?q=nonexistent-keyword");
     expect(emptySearch.status).toBe(200);
     expect(await emptySearch.text()).toContain("No servers match &quot;nonexistent-keyword&quot;.");
@@ -394,8 +379,8 @@ describe("public directory HTML", () => {
     const escapedSearch = await page("/all?q=%22%3E%3Cscript%3E");
     expect(escapedSearch.status).toBe(200);
     const escapedSearchHtml = await escapedSearch.text();
-    expect(escapedSearchHtml).toContain('value="&quot;><script>"');
-    expect(escapedSearchHtml).not.toContain('value=""><script>');
+    expect(escapedSearchHtml).toContain("No servers match &quot;&quot;&gt;&lt;script&gt;&quot;.");
+    expect(escapedSearchHtml).not.toContain('"><script>');
   });
 
   it("shares the normalized public API cache instead of repeating database reads", async () => {
