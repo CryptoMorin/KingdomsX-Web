@@ -105,13 +105,13 @@ export function attachRegistry(input, entry) {
   const control = document.createElement("div");
   control.className = "editor-search-select-control position-relative";
   const valuePreview = document.createElement("span");
-  valuePreview.className = "editor-search-select-value-preview position-absolute d-flex align-items-center text-truncate";
+  valuePreview.className = "editor-search-select-value-preview position-absolute d-flex pe-none text-truncate";
   valuePreview.setAttribute("aria-hidden", "true");
   const icon = document.createElement("i");
-  icon.className = "fa-solid fa-chevron-down editor-search-select-icon position-absolute";
+  icon.className = "fa-solid fa-chevron-down editor-search-select-icon position-absolute top-50 translate-middle-y pe-none";
   icon.setAttribute("aria-hidden", "true");
   const menu = document.createElement("div");
-  menu.className = "editor-search-select-menu position-absolute start-0 end-0";
+  menu.className = "editor-search-select-menu position-absolute start-0 end-0 overflow-y-auto";
   menu.hidden = true;
   menu.role = "listbox";
   const results = document.createElement("div");
@@ -148,6 +148,11 @@ export function attachRegistry(input, entry) {
   };
 
   const close = () => {
+    if (currentRegistry.onChoose) {
+      input.value = currentRegistry.selected;
+      updateValuePreview();
+    }
+
     menu.hidden = true;
     root.classList.remove("is-open", "opens-up");
     activeIndex = -1;
@@ -209,6 +214,12 @@ export function attachRegistry(input, entry) {
   };
 
   const choose = (value) => {
+    if (currentRegistry.onChoose) {
+      close();
+      currentRegistry.onChoose(value);
+      return;
+    }
+
     input.value = value;
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -229,17 +240,19 @@ export function attachRegistry(input, entry) {
     for (const [index, value] of visibleValues.entries()) {
       const choice = document.createElement("button");
       choice.type = "button";
-      const displayName = registryDisplayName(value);
-      choice.className = "editor-search-select-option d-grid align-items-center w-100 text-start border-0 bg-transparent";
+      const displayName = currentRegistry.displayName?.(value) ?? registryDisplayName(value);
+      choice.className = "editor-search-select-option d-grid align-items-center w-100 text-start border-0";
       choice.id = `${menu.id}-option-${index}`;
       choice.role = "option";
       choice.tabIndex = -1;
       choice.setAttribute("aria-selected", "false");
-      choice.setAttribute("aria-label", `${displayName} (${value})`);
-      choice.append(
-        textElement("span", "editor-search-select-name text-truncate", displayName),
-        textElement("span", "editor-search-select-identifier text-truncate", value)
-      );
+      choice.append(textElement("span", "editor-search-select-name text-truncate", displayName));
+
+      if (currentRegistry.showIdentifier !== false) {
+        choice.setAttribute("aria-label", `${displayName} (${value})`);
+        choice.append(textElement("span", "editor-search-select-identifier text-truncate", value));
+      }
+
       choice.addEventListener("mousedown", (event) => event.preventDefault());
       choice.addEventListener("click", () => choose(value));
       results.append(choice);
@@ -261,6 +274,10 @@ export function attachRegistry(input, entry) {
   };
 
   const handleFocus = () => {
+    if (currentRegistry.onChoose) {
+      input.select();
+    }
+
     open("");
     refreshSoundFormat();
 
@@ -280,6 +297,11 @@ export function attachRegistry(input, entry) {
   };
   const handleKeydown = (event) => {
     if (event.key === "Escape") {
+      if (currentRegistry.onChoose && !menu.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+
       close();
       return;
     }
@@ -292,6 +314,17 @@ export function attachRegistry(input, entry) {
       }
 
       setActive(activeIndex + (event.key === "ArrowDown" ? 1 : -1));
+      return;
+    }
+
+    if (event.key === "Enter" && !menu.hidden && currentRegistry.onChoose && activeIndex < 0) {
+      event.preventDefault();
+      const query = input.value.trim().toUpperCase();
+      const match = visibleValues.length === 1 ? visibleValues[0] : visibleValues.find((value) => value.toUpperCase() === query);
+      if (match) {
+        choose(match);
+      }
+
       return;
     }
 
@@ -316,9 +349,17 @@ export function attachRegistry(input, entry) {
   const controller = {
     root,
     setRegistry(nextRegistry) {
+      if (nextRegistry.onChoose) {
+        close();
+        input.value = nextRegistry.selected;
+      }
+
+      if (nextRegistry.id !== baseRegistry.id) {
+        menu.id = `editor-picker-${nextRegistry.id}-${nextPickerId()}`;
+        input.setAttribute("aria-controls", menu.id);
+      }
+
       baseRegistry = nextRegistry;
-      input.setAttribute("aria-controls", `editor-picker-${nextRegistry.id}-${nextPickerId()}`);
-      menu.id = input.getAttribute("aria-controls");
       refreshSoundFormat();
     },
     destroy() {
@@ -367,7 +408,7 @@ function filterRegistryValues(entry, query, limit = MAX_PICKER_RESULTS) {
   const matches = search
     ? selectableValues.filter((value) =>
         value.toLocaleLowerCase("en-US").includes(search)
-          || registryDisplayName(value).toLocaleLowerCase("en-US").includes(search)
+          || (entry.displayName?.(value) ?? registryDisplayName(value)).toLocaleLowerCase("en-US").includes(search)
           || (aliasesByValue.get(value) ?? []).some((alias) =>
             alias.toLocaleLowerCase("en-US").includes(search)
               || registryDisplayName(alias).toLocaleLowerCase("en-US").includes(search)
@@ -410,7 +451,7 @@ function registryPreviewName(entry, value) {
   const knownValue = entry?.values.find((candidate) => candidate.toLocaleUpperCase("en-US") === normalized);
 
   if (knownValue) {
-    return registryDisplayName(knownValue);
+    return entry.displayName?.(knownValue) ?? registryDisplayName(knownValue);
   }
 
   return entry?.aliases?.[normalized] ? registryDisplayName(normalized) : source;

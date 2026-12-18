@@ -527,16 +527,21 @@ export function createStickyGroupHeaders({
     return headerHeight + toolsHeight + depthOffset;
   }
 
-  function scrollToGroup(group) {
+  function scrollToGroup(group, { instant = false } = {}) {
     const entry = entries.find((candidate) => candidate.group === group);
 
     if (!entry) {
       return;
     }
 
+    if (geometryDirty && !measureGeometry()) {
+      window.requestAnimationFrame(() => scrollToGroup(group, { instant }));
+      return;
+    }
+
     focusOriginalHeader(entry.header);
     const target = Math.max(0, entry.start - stickyOffset(entry.depth) - PIN_CLEARANCE);
-    const behavior = prefersReducedMotion() ? "auto" : "smooth";
+    const behavior = instant || prefersReducedMotion() ? "instant" : "smooth";
 
     if (usesSelfScroll) {
       scroll.scrollTo({ top: target, behavior });
@@ -577,10 +582,10 @@ function compactAncestorPath(ancestors) {
   }
 
   if (labels.length <= 4) {
-    return labels.join(" / ");
+    return labels.join(" → ");
   }
 
-  return `${labels.slice(0, 3).join(" / ")} / … / ${labels.at(-1)}`;
+  return `${labels.slice(0, 3).join(" → ")} → … → ${labels.at(-1)}`;
 }
 
 function focusOriginalHeader(header) {

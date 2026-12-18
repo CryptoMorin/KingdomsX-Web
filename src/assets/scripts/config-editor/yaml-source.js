@@ -9,7 +9,7 @@ import {
   parseBlockScalar
 } from "./kingdoms-yaml.js";
 import { MESSAGE_TITLE_STARTER_FIELDS } from "./message-entry.js";
-import { escapeRegExp, pathKey, samePath } from "./yaml-path.js";
+import { directChildren, escapeRegExp, pathKey, samePath } from "./yaml-path.js";
 
 export { pathKey };
 
@@ -654,7 +654,7 @@ export function insertDocumentConditionalValue(document, path, replacement) {
   const parentPath = path.slice(0, -1);
 
   while (true) {
-    const siblings = directMappingEntries(document.index, parentPath);
+    const siblings = directChildren(document.index, parentPath);
     const conditionIndex = siblings.findIndex((entry) => samePath(entry.path, path));
     const fallbackIndex = siblings.findIndex((entry) => entry.key === "else");
 
@@ -1613,7 +1613,7 @@ function removableAnchorReferences(document, definition, name) {
   return entries;
 }
 
-export function scanAnchorTokens(source) {
+export function scanAnchorTokens(source, { includeCalls = false } = {}) {
   const tokens = [];
   let quote = "";
   let comment = false;
@@ -1665,7 +1665,7 @@ export function scanAnchorTokens(source) {
 
     const to = index + 1 + name.length;
 
-    if (to < source.length && !/[\s,\]}]/.test(source[to])) {
+    if (to < source.length && !/[\s,\]}]/.test(source[to]) && !(includeCalls && source[to] === "[")) {
       continue;
     }
 
@@ -1710,6 +1710,7 @@ export function removeDocumentEntry(document, path) {
   }
 
   const previousSource = document.currentText.slice(entry.lineFrom, removalTo);
+  assertSafeSpanAnchorMutation(document, entry.lineFrom, removalTo, { action: "remove" });
   const added = requestedChange?.kind === "added";
   clearDescendantChanges(document, removalPath);
   document.currentText = `${document.currentText.slice(0, entry.lineFrom)}${document.currentText.slice(removalTo)}`;
@@ -1727,36 +1728,82 @@ export function removeDocumentEntry(document, path) {
   }
 }
 
+export function applyDocumentTransaction(document, callback) {
+  if (!document?.editable) {
+    throw new Error("This file cannot be edited in visual mode.");
+  }
+
+  const previousText = document.currentText;
+  const previousIndex = document.index;
+  const previousChanges = new Map(document.changes);
+  const previousWarnings = [...(document.warnings ?? [])];
+
+  try {
+    return callback(document);
+  } catch (error) {
+    document.currentText = previousText;
+    document.index = previousIndex;
+    document.changes = previousChanges;
+    document.warnings = previousWarnings;
+    throw error;
+  }
+}
+
 export function moveDocumentMappingEntry(document, path, direction) {
   if (!document.editable || ![-1, 1].includes(direction) || path.length < 1) {
     throw new Error("This entry cannot be reordered safely.");
   }
 
-  const parentPath = path.slice(0, -1);
-  const siblings = document.index.entries.filter((entry) =>
-    entry.path.length === path.length
-      && parentPath.every((segment, position) => entry.path[position] === segment)
-  );
+  const siblings = directChildren(document.index, path.slice(0, -1));
   const index = siblings.findIndex((entry) => samePath(entry.path, path));
-  const nextIndex = index + direction;
+  return moveDocumentMappingEntryToIndex(document, path, index + direction);
+}
 
-  if (index < 0 || nextIndex < 0 || nextIndex >= siblings.length) {
+export function moveDocumentMappingEntryToIndex(document, path, targetIndex) {
+  if (!document.editable || !Number.isInteger(targetIndex) || !path.length) {
+    throw new Error("This entry cannot be reordered safely.");
+  }
+
+  const parentPath = path.slice(0, -1);
+  const siblings = directChildren(document.index, parentPath);
+  const current = siblings.findIndex((entry) => samePath(entry.path, path));
+  const target = Math.max(0, Math.min(siblings.length - 1, targetIndex));
+
+  if (current < 0 || current === target) {
     return path;
   }
 
-  const firstIndex = Math.min(index, nextIndex);
-  const secondIndex = Math.max(index, nextIndex);
-  const first = siblings[firstIndex];
-  const second = siblings[secondIndex];
-  const firstStart = leadingCommentStart(document.currentText, first);
-  const secondStart = leadingCommentStart(document.currentText, second);
-  const followingEntry = document.index.entries.find((entry) => entry.line > second.line && entry.indent <= second.indent);
-  const secondEnd = followingEntry ? leadingCommentStart(document.currentText, followingEntry) : document.currentText.length;
-  const firstBlock = document.currentText.slice(firstStart, secondStart);
-  const secondBlock = document.currentText.slice(secondStart, secondEnd);
-  document.currentText = `${document.currentText.slice(0, firstStart)}${secondBlock}${firstBlock}${document.currentText.slice(secondEnd)}`;
-  document.index = indexYamlSource(document.currentText);
+  const text = document.currentText;
+  const first = siblings[Math.min(current, target)];
+  const last = siblings[Math.max(current, target)];
+  const following = document.index.entries.find((entry) => entry.line > last.line && entry.indent <= last.indent);
+  const start = first.commentFrom ?? first.lineFrom;
+  const moveBoundary = siblings[current < target ? current + 1 : current];
+  const split = moveBoundary.commentFrom ?? moveBoundary.lineFrom;
+  const end = following ? (following.commentFrom ?? following.lineFrom) : text.length;
+  let before = text.slice(start, split);
+  let after = text.slice(split, end);
 
+  // Keep the missing final newline at the end of the file
+  if (end === text.length && !/[\r\n]$/.test(after)) {
+    const newline = before.match(/(\r\n|\n|\r)$/)?.[0];
+
+    if (newline) {
+      before = before.slice(0, -newline.length);
+      after += newline;
+    }
+  }
+
+  const nextText = text.slice(0, start) + after + before + text.slice(end);
+  const nextIndex = indexYamlSource(nextText);
+  assertValidReorderedAnchors(document.index, nextIndex);
+  document.currentText = nextText;
+  document.index = nextIndex;
+  updateOrderChangeTracking(document, parentPath);
+  return path;
+}
+
+function updateOrderChangeTracking(document, parentPath) {
   const orderKey = `order:${pathKey(parentPath)}`;
   const currentOrder = siblingOrder(document.index, parentPath);
   const originalOrder = siblingOrder(indexYamlSource(document.originalText), parentPath);
@@ -1771,38 +1818,120 @@ export function moveDocumentMappingEntry(document, path, direction) {
       nextSource: currentOrder.join(", ")
     });
   }
+}
 
-  return path;
+function assertValidReorderedAnchors(previousIndex, nextIndex) {
+  const previousResolved = aliasResolutionMap(previousIndex);
+  const nextResolved = aliasResolutionMap(nextIndex);
+
+  for (const [refKey, nextOwner] of nextResolved.entries()) {
+    const previousOwner = previousResolved.get(refKey);
+
+    if (previousOwner && nextOwner !== previousOwner) {
+      throw new Error(
+        nextOwner === null
+          ? "Reordering this entry would place a shared alias before its definition."
+          : "Reordering this entry would change a shared anchor reference."
+      );
+    }
+  }
+}
+
+export function assertSafeEntryAnchorMutation(document, paths, options) {
+  for (const path of paths) {
+    const entry = document.index.byPath.get(pathKey(path));
+
+    if (!entry) {
+      continue;
+    }
+
+    assertSafeSpanAnchorMutation(document, entry.valueFrom, entry.valueTo, options);
+  }
+}
+
+function assertSafeSpanAnchorMutation(document, from, to, { action = "change" } = {}) {
+  const spanSource = document.currentText.slice(from, to);
+
+  if (!spanSource.includes("&")) {
+    return;
+  }
+
+  const tokens = collectIndexAnchorTokens(document.index);
+  const anchors = tokens.filter((token) => token.kind === "anchor" && token.from >= from && token.to <= to);
+
+  for (const anchor of anchors) {
+    const referenced = tokens.some((token) => {
+      if (token.kind !== "alias" || token.name !== anchor.name || token.from < to) {
+        return false;
+      }
+
+      const nearest = tokens
+        .filter((candidate) => candidate.kind === "anchor" && candidate.name === anchor.name && candidate.from < token.from)
+        .at(-1);
+
+      return nearest?.from === anchor.from;
+    });
+
+    if (referenced) {
+      throw new Error(
+        `Cannot ${action} this setting while “${anchor.name}” is linked to another setting (*${anchor.name}). Stop sharing it in settings first.`
+      );
+    }
+  }
+}
+
+function aliasResolutionMap(index) {
+  const definitions = new Map();
+  const references = new Map();
+
+  for (const token of collectIndexAnchorTokens(index)) {
+    if (token.kind === "anchor") {
+      definitions.set(token.name, token.id);
+    } else {
+      references.set(token.id, definitions.get(token.name) ?? null);
+    }
+  }
+
+  return references;
+}
+
+function collectIndexAnchorTokens(index) {
+  const tokens = [];
+
+  for (const entry of index.entries) {
+    const source = entryHeaderOrValueSource(entry);
+
+    if (!source.includes("&") && !source.includes("*")) {
+      continue;
+    }
+
+    const owner = pathKey(entry.path);
+
+    for (const [position, token] of scanAnchorTokens(source, { includeCalls: true }).entries()) {
+      tokens.push({
+        id: `${owner}#${position}`,
+        kind: token.kind,
+        name: token.name,
+        from: entry.valueFrom + token.from,
+        to: entry.valueFrom + token.to
+      });
+    }
+  }
+
+  return tokens.sort((left, right) => left.from - right.from);
+}
+
+function entryHeaderOrValueSource(entry) {
+  // Container sources include their children and block scalar contents are literal text
+  if (entry.container || entry.blockScalar || /^&[A-Za-z0-9_-]+\s+[|>][+\-]?\d?(?:\r|\n|$)/.test(entry.source)) {
+    return entry.source.slice(0, Math.max(0, entry.lineTo - entry.valueFrom));
+  }
+
+  return entry.source;
 }
 
 function siblingOrder(index, parentPath) {
-  return directMappingEntries(index, parentPath).map((entry) => entry.key);
-}
-
-function directMappingEntries(index, parentPath) {
-  return index.entries.filter((entry) =>
-    entry.path.length === parentPath.length + 1
-      && parentPath.every((segment, position) => entry.path[position] === segment)
-  );
-}
-
-function leadingCommentStart(source, entry) {
-  let start = entry.lineFrom;
-
-  while (start > 0) {
-    const previousEnd = /[\r\n]$/.test(source.slice(0, start)) ? start - 1 : start;
-    const previousBreak = Math.max(source.lastIndexOf("\n", previousEnd - 1), source.lastIndexOf("\r", previousEnd - 1));
-    const lineStart = previousBreak + 1;
-    const line = source.slice(lineStart, previousEnd).replace(/\r$/, "");
-
-    if (!line.trimStart().startsWith("#")) {
-      break;
-    }
-
-    start = lineStart;
-  }
-
-  return start;
+  return directChildren(index, parentPath).map((entry) => entry.key);
 }
 
 function restoreConvertedEmptyMapping(document, parentPath, originalSource = "{}") {
@@ -1940,8 +2069,13 @@ function rebuildBlockSequence(entry, values, formatItem) {
       .filter((line) => line.text.trimStart().startsWith("#"))
       .map((line) => `${line.text}${line.ending || newline}`)
       .join("");
+    const emptyList = entry.sequencePrefix ? `${entry.sequencePrefix} []` : " []";
 
-    return ` []${comments ? `${newline}${comments}` : ""}`;
+    if (comments) {
+      return `${emptyList}${newline}${comments}`;
+    }
+
+    return `${emptyList}${entry.sequenceFinalNewline ? newline : ""}`;
   }
 
   let source = entry.source;

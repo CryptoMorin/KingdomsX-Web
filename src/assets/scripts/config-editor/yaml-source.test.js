@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseAnchorName } from "./kingdoms-yaml.js";
 import {
   addDocumentAnchor,
+  applyDocumentTransaction,
   canAddDocumentAnchor,
   canReuseDocumentAnchor,
   createSourceDocument,
@@ -19,6 +20,7 @@ import {
   insertDocumentMappingTree,
   insertDocumentValue,
   moveDocumentMappingEntry,
+  moveDocumentMappingEntryToIndex,
   parseSimpleLiteral,
   renameDocumentAnchor,
   removeDocumentAnchor,
@@ -1026,6 +1028,96 @@ describe("Kingdoms YAML source documents", () => {
     expect(document.changes.has("order:ranks")).toBe(false);
   });
 
+  it("moves comments with their setting and preserves the original line endings on undo", () => {
+    const source = "ranks:\r\n  king: 1\r\n  knight: 2\r\n  # Default rank\r\n  member: 3";
+    const document = createSourceDocument("ranks.yml", encoder.encode(source));
+
+    moveDocumentMappingEntryToIndex(document, ["ranks", "member"], 0);
+    expect(document.currentText).toBe("ranks:\r\n  # Default rank\r\n  member: 3\r\n  king: 1\r\n  knight: 2");
+    expect(document.changes.get("order:ranks")?.kind).toBe("reordered");
+
+    moveDocumentMappingEntryToIndex(document, ["ranks", "member"], 2);
+    expect(document.currentText).toBe(source);
+    expect(document.changes.size).toBe(0);
+  });
+
+  it("ignores alias-like text and comment lines in multiline values when reordering", () => {
+    for (const eol of ["\n", "\r\n"]) {
+      const source = [
+        "base: &name Steve",
+        "message: |",
+        "  *name",
+        "  # literal",
+        "next: 1",
+        ""
+      ].join(eol);
+      const document = createSourceDocument("messages.yml", encoder.encode(source));
+
+      moveDocumentMappingEntry(document, ["next"], -1);
+      expect(document.currentText).toBe([
+        "base: &name Steve",
+        "next: 1",
+        "message: |",
+        "  *name",
+        "  # literal",
+        ""
+      ].join(eol));
+    }
+  });
+
+  it("rejects reordering entries that would orphan or rebind anchors or flow merges", () => {
+    const cases = [
+      {
+        source: "ranks:\n  base:\n    permissions: &member-perms [ BUILD ]\n  custom:\n    permissions: *member-perms\n",
+        path: ["ranks", "custom"],
+        direction: -1
+      },
+      {
+        source: "items:\n  first: &shared\n    power: 1\n  second: &shared\n    power: 2\n  consumer: *shared\n",
+        path: ["items", "second"],
+        direction: -1
+      },
+      {
+        source: "items:\n  base: &shared\n    power: 1\n  consumer:\n    <<: [*shared]\n    extra: true\n",
+        path: ["items", "consumer"],
+        direction: -1
+      }
+    ];
+
+    for (const { source, path, direction } of cases) {
+      const document = createSourceDocument("test.yml", encoder.encode(source));
+      expect(() => moveDocumentMappingEntry(document, path, direction)).toThrow(/before its definition|shared anchor/);
+      expect(document.currentText).toBe(source);
+      expect(document.changes.size).toBe(0);
+    }
+  });
+
+  it("protects externally referenced anchors when removing an entry while allowing self-contained removal", () => {
+    const sharedSource = "options:\n  a:\n    material: &shared STONE\n    copy: *shared\n  b:\n    material: *shared\n";
+    const sharedDoc = createSourceDocument("gui.yml", encoder.encode(sharedSource));
+    expect(() => removeDocumentEntry(sharedDoc, ["options", "a"])).toThrow(/linked to another setting/);
+    expect(sharedDoc.currentText).toBe(sharedSource);
+
+    const localOnly = "options:\n  a:\n    material: &local STONE\n    copy: *local\n  b:\n    material: DIRT\n";
+    const localDoc = createSourceDocument("gui.yml", encoder.encode(localOnly));
+    removeDocumentEntry(localDoc, ["options", "a"]);
+    expect(localDoc.currentText).toBe("options:\n  b:\n    material: DIRT\n");
+  });
+
+  it("rolls back all changes when a multi-step document transaction fails", () => {
+    const source = "options:\n  first:\n    slot: 1\n  second:\n    slot: 2\n";
+    const document = createSourceDocument("gui.yml", encoder.encode(source));
+
+    expect(() => applyDocumentTransaction(document, () => {
+      replaceDocumentValue(document, ["options", "first", "slot"], "9");
+      replaceDocumentValue(document, ["options", "missing", "slot"], "1");
+    })).toThrow();
+
+    expect(document.currentText).toBe(source);
+    expect(document.changes.size).toBe(0);
+    expect(document.index.byPath.get("options\u0000first\u0000slot")?.source).toBe("1");
+  });
+
   it("adds and removes inheritance rules without losing ordinary comments", () => {
     const source = "# Cost explanation\ncost: 5\n";
     const document = createSourceDocument("config.yml", encoder.encode(source));
@@ -1114,5 +1206,23 @@ describe("Kingdoms YAML source documents", () => {
       nextSource: "20"
     });
     expect(document.changes.has("limits")).toBe(false);
+  });
+
+  it("preserves trailing newlines and anchors when emptying a block sequence followed by siblings", () => {
+    for (const [before, after] of [
+      [
+        "leader:\n  permissions:\n    - FLY\nmember:\n  permissions: []\n",
+        "leader:\n  permissions: []\nmember:\n  permissions: []\n"
+      ],
+      [
+        "leader:\n  permissions: &perms\n    - FLY\nmember:\n  permissions: *perms\n",
+        "leader:\n  permissions: &perms []\nmember:\n  permissions: *perms\n"
+      ]
+    ]) {
+      const document = createSourceDocument("ranks.yml", encoder.encode(before));
+      const entry = document.index.byPath.get("leader\u0000permissions");
+      replaceDocumentValue(document, ["leader", "permissions"], formatSimpleSequence(entry, []));
+      expect(document.currentText).toBe(after);
+    }
   });
 });

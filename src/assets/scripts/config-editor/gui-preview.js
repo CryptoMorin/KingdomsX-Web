@@ -50,6 +50,73 @@ const INVENTORY_COORDINATE_GRIDS = new Map([
   ["DROPPER", { columns: 3, rows: 3 }]
 ]);
 
+export const NON_STATE_OPTION_CHILD_KEYS = new Set([
+  "interaction",
+  "condition",
+  "sound",
+  "refresh",
+  "message",
+  "slot",
+  "posx",
+  "posy",
+  "slots",
+  "name",
+  "material",
+  "amount",
+  "custom-model-data",
+  "damage",
+  "unbreakable",
+  "glow",
+  "skull",
+  "color",
+  "effects",
+  "base-effect",
+  "flags",
+  "lore",
+  "enchants",
+  "item-model",
+  "item-name",
+  "stored-enchants",
+  "attributes",
+  "patterns",
+  "pattern-color",
+  "pattern",
+  "contents",
+  "spawner",
+  "projectiles",
+  "base-type",
+  "author",
+  "title",
+  "pages",
+  "generation",
+  "book",
+  "scaling",
+  "location",
+  "map",
+  "creature",
+  "tracked",
+  "lodestone",
+  "power",
+  "firework",
+  "trim",
+  "commands",
+  "perform-action",
+  "ammo",
+  "cost",
+  "fill-cost",
+  "upgrade",
+  "context-start-row",
+  "item",
+  "items",
+  "hologram",
+  "holograms",
+  "particles",
+  "conditions",
+  "open-options",
+  "open-conditions",
+  "forms"
+]);
+
 const INVENTORY_PREVIEW_LAYOUTS = new Map([
   ["HOPPER", { columns: 5, rows: 1 }],
   ["DISPENSER", { columns: 3, rows: 3 }],
@@ -91,7 +158,7 @@ export function guiPositionBounds(type, key) {
   return null;
 }
 
-export function buildGuiPreview(index, { macros = null } = {}) {
+export function buildGuiPreview(index, { macros = null, pinnedStates = null } = {}) {
   const type = scalarValue(index, ["type"]) || "CHEST";
   const inventoryType = type.toLocaleUpperCase("en-US");
   const declaredRows = integerValue(index, ["rows"]);
@@ -102,7 +169,7 @@ export function buildGuiPreview(index, { macros = null } = {}) {
 
   const options = optionRoots(index).flatMap((root) =>
     directChildren(index, root.path).flatMap((entry) =>
-      switchOptionPreviews(index, optionPreview(index, entry, columns, macros), macros)
+      switchOptionPreviews(index, optionPreview(index, entry, columns, macros, pinnedStates), macros, pinnedStates)
     )
   );
   const inheritedCount = options.filter((option) => option.inherited).length;
@@ -195,7 +262,7 @@ function hasVisibleGuiText(value) {
   );
 }
 
-function optionPreview(index, entry, columns, macros) {
+function optionPreview(index, entry, columns, macros, pinnedStates = null) {
   const path = entry.path;
   const directSlot = integerEntry(index, [...path, "slot"]);
   const repeatedSlot = listValues(index, [...path, "slot"]);
@@ -217,30 +284,9 @@ function optionPreview(index, entry, columns, macros) {
     position = { kind: "coordinates", xPath: posx.path, yPath: posy.path };
   }
 
-  const directName = scalarValue(index, [...path, "name"]);
-  const directMaterial = scalarValue(index, [...path, "material"]);
-  const directSkull = scalarValue(index, [...path, "skull"]);
-  const directLore = loreValue(index, [...path, "lore"]);
-  const directComponents = itemComponents(index, path, directMaterial);
-  const directAppearance = {
-    name: directName,
-    material: directMaterial,
-    skull: resolveMessageMacros(directSkull, macros),
-    lore: directLore,
-    components: directComponents
-  };
+  const appearance = resolvedAppearance(index, path, { name: "", material: "", skull: "", lore: "", amount: null }, macros);
   const switchName = scalarValue(index, [...path, "[switch]"]);
-  const states = resolvedConditionalStates(index, path, directAppearance, macros);
-  const stateMaterials = uniqueStateValues(states, "material");
-  const name = directName;
-  const material = directMaterial;
-  const skull = resolveMessageMacros(directSkull, macros);
-  const lore = directLore;
-  const previewName = name || commonStateValue(states, "name");
-  const previewMaterial = material || commonStateValue(states, "material");
-  const previewSkull = skull || commonStateValue(states, "skull");
-  const representativeSkull = previewSkull || states[0]?.skull || "";
-  const previewLore = lore || commonStateValue(states, "lore");
+  const states = resolvedConditionalStates(index, path, appearance, macros);
 
   return {
     key: entry.key,
@@ -248,20 +294,7 @@ function optionPreview(index, entry, columns, macros) {
     path,
     slots,
     position,
-    name,
-    material: material || (entry.syntax ? "Generated" : "Unspecified"),
-    skull,
-    lore,
-    components: directComponents,
-    previewName,
-    previewMaterial,
-    previewSkull,
-    representativeSkull,
-    previewLore,
-    stateMaterials,
-    displayName: previewGuiText(previewName, macros),
-    displayLore: previewGuiText(previewLore, macros),
-    states,
+    ...appearancePreview(entry, appearance, states, macros, pinnedStates),
     switchName,
     inherited: Boolean(entry.inherited),
     origin: entry.origin ?? "",
@@ -270,7 +303,7 @@ function optionPreview(index, entry, columns, macros) {
   };
 }
 
-function switchOptionPreviews(index, parent, macros) {
+function switchOptionPreviews(index, parent, macros, pinnedStates = null) {
   if (!parent.switchName || !parent.slots.length) {
     return [parent];
   }
@@ -293,6 +326,7 @@ function switchOptionPreviews(index, parent, macros) {
     material: scalarValue(index, [...parent.path, "material"]),
     skull: parent.skull,
     lore: parent.lore,
+    amount: parent.amount,
     components: parent.components
   };
 
@@ -301,39 +335,22 @@ function switchOptionPreviews(index, parent, macros) {
     const appearance = resolvedAppearance(index, variant.path, parentAppearance, macros);
     const states = resolvedConditionalStates(index, variant.path, appearance, macros);
 
-    return switchVariantPreview(parent, variant, appearance, states, slot, macros);
+    return switchVariantPreview(parent, variant, appearance, states, slot, macros, pinnedStates);
   });
 }
 
-function switchVariantPreview(parent, variant, appearance, states, slot, macros) {
-  const stateMaterials = uniqueStateValues(states, "material");
-  const previewName = appearance.name || commonStateValue(states, "name");
-  const previewMaterial = appearance.material || commonStateValue(states, "material");
-  const previewSkull = appearance.skull || commonStateValue(states, "skull");
-  const representativeSkull = previewSkull || states[0]?.skull || "";
-  const previewLore = appearance.lore || commonStateValue(states, "lore");
-
+function switchVariantPreview(parent, variant, appearance, states, slot, macros, pinnedStates = null) {
   return {
     ...parent,
     key: variant.key,
     label: labelForKey(variant.key),
     path: variant.path,
+    parentPath: parent.path,
+    parentSlots: parent.slots,
+    parentPosition: parent.position,
     slots: [slot],
     position: null,
-    name: appearance.name,
-    material: appearance.material || (variant.syntax ? "Generated" : "Unspecified"),
-    skull: appearance.skull,
-    lore: appearance.lore,
-    components: appearance.components,
-    previewName,
-    previewMaterial,
-    previewSkull,
-    representativeSkull,
-    previewLore,
-    stateMaterials,
-    displayName: previewGuiText(previewName, macros),
-    displayLore: previewGuiText(previewLore, macros),
-    states,
+    ...appearancePreview(variant, appearance, states, macros, pinnedStates),
     switchValue: variant.key,
     switchShared: true,
     inherited: Boolean(parent.inherited || variant.inherited),
@@ -341,6 +358,39 @@ function switchVariantPreview(parent, variant, appearance, states, slot, macros)
     generated: Boolean(variant.generated),
     generatedBy: variant.generatedBy ?? ""
   };
+}
+
+function appearancePreview(entry, appearance, states, macros, pinnedStates) {
+  const pinnedKey = pinnedStates?.get(pathKey(entry.path));
+  const pinnedState = pinnedKey && states.find((state) => state.key === pinnedKey);
+  const previewName = pinnedState?.name || appearance.name || commonStateValue(states, "name");
+  const previewMaterial = pinnedState?.material || appearance.material || commonStateValue(states, "material");
+  const previewSkull = pinnedState?.skull || appearance.skull || commonStateValue(states, "skull");
+  const representativeSkull = previewSkull || states[0]?.skull || "";
+  const previewLore = pinnedState?.lore || appearance.lore || commonStateValue(states, "lore");
+
+  return {
+    ...appearance,
+    material: appearance.material || (entry.syntax ? "Generated" : "Unspecified"),
+    amount: pinnedState?.amount ?? appearance.amount ?? commonStateValue(states, "amount"),
+    components: pinnedState?.components || appearance.components,
+    previewName,
+    previewMaterial,
+    previewSkull,
+    representativeSkull,
+    previewLore,
+    pinnedStateKey: pinnedState?.key ?? "",
+    stateMaterials: uniqueStateValues(states, "material"),
+    displayName: previewGuiText(previewName, macros),
+    displayLore: previewGuiText(previewLore, macros),
+    states
+  };
+}
+
+function itemAmount(index, path, macros) {
+  const value = resolveMessageMacros(scalarValue(index, [...path, "amount"]), macros);
+  const amount = Number(value);
+  return Number.isInteger(amount) && amount > 0 ? Math.min(amount, 128) : null;
 }
 
 function resolvedAppearance(index, path, parent, macros) {
@@ -352,6 +402,7 @@ function resolvedAppearance(index, path, parent, macros) {
     material,
     skull: resolveMessageMacros(scalarValue(index, [...path, "skull"]) || parent.skull, macros),
     lore: loreValue(index, [...path, "lore"]) || parent.lore,
+    amount: itemAmount(index, path, macros) ?? parent.amount,
     components: itemComponents(index, path, material, parent.components)
   };
 }
@@ -380,31 +431,53 @@ function uniqueStateValues(states, key) {
     .filter((value, index, values) => value && values.indexOf(value) === index);
 }
 
+export function isConditionalStateChild(index, entry) {
+  if (!entry?.container) {
+    return false;
+  }
+
+  if (index.byPath.has(pathKey([...entry.path, "condition"]))) {
+    return true;
+  }
+
+  if (["else", "enabled", "disabled", "maxxed", "upgrade", "disallowed"].includes(entry.key)) {
+    return true;
+  }
+
+  if (entry.key.startsWith("(") || entry.key.startsWith("[")) {
+    return false;
+  }
+
+  return !NON_STATE_OPTION_CHILD_KEYS.has(entry.key);
+}
+
+export function isConditionalStateFallback(index, entry) {
+  return isConditionalStateChild(index, entry) && !scalarValue(index, [...entry.path, "condition"]);
+}
+
 function conditionalStates(index, optionPath) {
-  const candidates = directChildren(index, optionPath).filter((entry) => entry.container);
+  return directChildren(index, optionPath)
+    .filter((candidate) => isConditionalStateChild(index, candidate))
+    .map((candidate) => {
+      const condition = scalarValue(index, [...candidate.path, "condition"]);
 
-  return candidates.filter((candidate) =>
-    index.byPath.has(pathKey([...candidate.path, "condition"]))
-      || ["else", "enabled", "disabled", "maxxed", "upgrade", "disallowed"].includes(candidate.key)
-  ).map((candidate) => {
-    const condition = scalarValue(index, [...candidate.path, "condition"]);
-
-    return {
-      key: candidate.key,
-      label: labelForKey(candidate.key),
-      path: candidate.path,
-      condition,
-      conditionLabel: condition ? `When ${readableCondition(condition)}` : "Otherwise",
-      name: scalarValue(index, [...candidate.path, "name"]),
-      material: scalarValue(index, [...candidate.path, "material"]),
-      skull: scalarValue(index, [...candidate.path, "skull"]),
-      lore: loreValue(index, [...candidate.path, "lore"]),
-      inherited: Boolean(candidate.inherited),
-      origin: candidate.origin ?? "",
-      generated: Boolean(candidate.generated),
-      generatedBy: candidate.generatedBy ?? ""
-    };
-  });
+      return {
+        key: candidate.key,
+        label: labelForKey(candidate.key),
+        path: candidate.path,
+        condition,
+        isFallback: !condition,
+        conditionLabel: condition ? `When ${readableCondition(condition)}` : "Otherwise",
+        name: scalarValue(index, [...candidate.path, "name"]),
+        material: scalarValue(index, [...candidate.path, "material"]),
+        skull: scalarValue(index, [...candidate.path, "skull"]),
+        lore: loreValue(index, [...candidate.path, "lore"]),
+        inherited: Boolean(candidate.inherited),
+        origin: candidate.origin ?? "",
+        generated: Boolean(candidate.generated),
+        generatedBy: candidate.generatedBy ?? ""
+      };
+    });
 }
 
 function itemComponents(index, path, material, inherited = {}) {
@@ -599,7 +672,11 @@ function listValues(index, path) {
   const entry = index.byPath.get(pathKey(path));
 
   return (entry?.collectionItems ?? [])
-    .map((item) => Number.parseInt(String(parseSimpleLiteral(item.source).value), 10))
+    .map((item) => {
+      const source = parseAnchoredValue(item.source)?.value ?? item.source;
+
+      return Number.parseInt(String(parseSimpleLiteral(source).value), 10);
+    })
     .filter(Number.isInteger);
 }
 

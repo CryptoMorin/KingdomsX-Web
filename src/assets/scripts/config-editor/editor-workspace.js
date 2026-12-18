@@ -1,5 +1,5 @@
 import { Dropdown } from "bootstrap";
-import { buildFormStructure, orderedOwnerContent, sectionKeyForPath, GENERAL_SECTION } from "./settings-form.js";
+import { buildFormStructure, findSectionOwner, orderedOwnerContent, sectionKeyForPath, GENERAL_SECTION } from "./settings-form.js";
 import {
   acceptRemoteWorkspaceSave,
   addWorkspaceSchematic,
@@ -32,30 +32,28 @@ import { initialValueForType, renderOptionField } from "./setting-controls.js";
 import {
   availableGuiSlots,
   buildGuiPreview,
-  guiPositionBounds,
-  guiTooltipMessage,
-  plainGuiText,
-  previewGuiMessage,
-  previewGuiText
+  guiPositionBounds
 } from "./gui-preview.js";
-import { messagePreviewElement, observedMessageReferences } from "./message-preview.js";
+import { observedMessageReferences } from "./message-preview.js";
 import { lorePreviewText } from "./lore-value.js";
-import {
-  clearMaterialIcon,
-  materialIconElement,
-  updateMaterialIcon
-} from "./material-icon.js";
-import {
-  minecraftGuiLayout,
-  minecraftGuiRenderScale,
-  renderMinecraftGui
-} from "./minecraft-gui-renderer.js";
 import { createSchematicPreview } from "./schematic-preview.js";
 import {
   configuredBuildingMaxLevel,
   schematicFolderForBuilding,
+  schematicSelectionForBuilding,
   schematicPreviewsEnabled
 } from "./schematic-catalog.js";
+import { createCommandPaletteController } from "./command-palette.js";
+import {
+  availableRankScopes,
+  createRanksMatrixController,
+  toggleRankPermission
+} from "./ranks-matrix.js";
+import {
+  buildBuildingScalingModel,
+  createBuildingScalingController
+} from "./building-scaling.js";
+import { createGuiStudioController } from "./gui-studio.js";
 import { canMaterializeEffectiveEntry, effectiveIndexForSession } from "./inherited-settings.js";
 import {
   defaultOptionsForResource,
@@ -77,7 +75,7 @@ import {
   mappingKeyLabel
 } from "./mapping-key-control.js";
 import { mappingCreationSpec } from "./mapping-creation.js";
-import { findOptionTarget, optionPathMarker, samePath } from "./yaml-path.js";
+import { directChildren, findOptionTarget, optionPathMarker, samePath } from "./yaml-path.js";
 import { actionButton as button, element, nextControlId, selectOption } from "./dom.js";
 import {
   createEditorContentNavigation,
@@ -130,6 +128,7 @@ import {
 import {
   addDocumentAnchor,
   addDocumentSequenceItemAnchor,
+  applyDocumentTransaction,
   detachDocumentAlias,
   detachDocumentAliasSource,
   detachDocumentSequenceItemAlias,
@@ -141,6 +140,7 @@ import {
   insertDocumentMappingTree,
   insertDocumentValue,
   moveDocumentMappingEntry,
+  moveDocumentMappingEntryToIndex,
   pathKey,
   parseSimpleLiteral,
   renameDocumentAnchor,
@@ -167,8 +167,6 @@ import {
 
 import { KINGDOM_COMMANDS } from "./editor-values.js";
 
-let guiRenderSequence = 0;
-const GUI_CONDITION_PREVIEW_INTERVAL = 3500;
 const REMOTE_DRAFT_SAVE_DELAY_MS = 500;
 const SESSION_EXPIRY_WARNINGS = [10, 5, 1];
 
@@ -183,6 +181,9 @@ let previewSourceEditor;
 let previewSourceEditorPromise;
 const visualHistories = new WeakMap();
 const directMappingDrafts = new WeakMap();
+const sessionSchemas = new WeakMap();
+let reviewWarningSequence = 0;
+let reviewWarningCache = null;
 let navigationOpener;
 let remoteDraftSaveTimer = 0;
 let remoteDraftSequence = 0;
@@ -221,6 +222,7 @@ const stickyGroupHeaders = createStickyGroupHeaders({
 });
 const schematicPreview = createSchematicPreview({
   container: elements.schematicPreview,
+  addon: elements.schematicPreview.querySelector("[data-schematic-preview-addon]"),
   title: elements.schematicPreviewTitle,
   help: elements.schematicPreviewHelp,
   source: elements.schematicPreviewSource,
@@ -231,11 +233,290 @@ const schematicPreview = createSchematicPreview({
   notice: elements.schematicPreviewNotice,
   viewport: elements.schematicPreviewViewport,
   replace: elements.replaceSchematic
+}, {
+  onSelectLevel(level) {
+    if (state.session) {
+      state.buildingLevelByFile.set(state.session.fileName, level);
+    }
+
+    buildingScaling.setActiveLevel(level);
+  }
+});
+const commandPalette = createCommandPaletteController(elements, {
+  getWorkspace: () => state.workspace,
+  getActiveSession: () => state.session,
+  getActiveSections: () => state.sections,
+  getActiveSchemaId: () => state.schema?.id ?? "",
+  canOpen: () => {
+    const hasBlockingDialog = [...document.querySelectorAll("dialog[open]")]
+      .some((dialog) => dialog !== elements.paletteDialog);
+
+    return Boolean(
+      state.workspace
+      && state.session
+      && !editorBusy
+      && !state.saving
+      && !hasBlockingDialog
+    );
+  },
+  onSelectItem: selectCommandPaletteItem
+});
+const ranksMatrix = createRanksMatrixController(elements, {
+  onSelectScope(scope) {
+    state.ranksMatrixScope = scope;
+    renderWorkspace();
+  },
+  onMoveRankPriority(scope, rankKey, targetIndex) {
+    if (!workspaceEditable()) {
+      return false;
+    }
+
+    try {
+      moveDocumentMappingEntryToIndex(state.session.document, [scope, rankKey], targetIndex);
+      state.session.exported = false;
+      refreshAfterMutation([scope, rankKey], { reveal: false });
+      announce("Updated rank priority.", false, "Rank order updated");
+      return true;
+    } catch (error) {
+      announce(error.message, true);
+      return false;
+    }
+  },
+  async onTogglePermission(rank, permission, checkbox, defaultMemberPermissions) {
+    const session = state.session;
+
+    if (!session || !workspaceEditable()) {
+      checkbox.checked = !checkbox.checked;
+      return false;
+    }
+
+    try {
+      let allowAliasDetach = false;
+      let allowMemberExpand = false;
+      let result = toggleRankPermission(session.document, rank, permission, {
+        defaultMemberPermissions
+      });
+
+      if (result.needsAliasDetach) {
+        const confirmed = await confirmEditorAction({
+          title: `Detach shared list &${result.aliasName}?`,
+          message: `${rank.name} reuses *${result.aliasName} for permissions. Detach it into its own list so changes only affect ${rank.name}?`,
+          confirmLabel: "Detach & update",
+          confirmIcon: "fa-link-slash"
+        });
+
+        if (!confirmed || state.session !== session || !workspaceEditable()) {
+          checkbox.checked = !checkbox.checked;
+          return false;
+        }
+
+        allowAliasDetach = true;
+        result = toggleRankPermission(session.document, rank, permission, {
+          allowAliasDetach,
+          allowMemberExpand,
+          defaultMemberPermissions
+        });
+      }
+
+      if (result.needsMemberExpand) {
+        const confirmed = await confirmEditorAction({
+          title: "Replace @MEMBER shortcut?",
+          message: `${rank.name} inherits Member permissions via @MEMBER. Replace @MEMBER with individual permissions before changing this one?`,
+          confirmLabel: "Expand & update",
+          confirmIcon: "fa-list-check"
+        });
+
+        if (!confirmed || state.session !== session || !workspaceEditable()) {
+          checkbox.checked = !checkbox.checked;
+          return false;
+        }
+
+        allowMemberExpand = true;
+        result = toggleRankPermission(session.document, rank, permission, {
+          allowAliasDetach,
+          allowMemberExpand,
+          defaultMemberPermissions
+        });
+      }
+
+      session.exported = false;
+      refreshAfterMutation(result.path, { reveal: false });
+      return true;
+    } catch (error) {
+      checkbox.checked = !checkbox.checked;
+      announce(error.message, true);
+      return false;
+    }
+  },
+  onOpenRankSettings(rankPath) {
+    navigateToOption(rankPath, { alignGroup: true });
+  },
+  onAddRank(scope) {
+    const group = findSectionOwner(state.sections, [scope]);
+
+    if (group) {
+      openMappingDialog(group);
+    }
+  },
+  onBackToSettings(scope) {
+    state.activeWorkspaceView = "";
+
+    if (scope && state.sections.some((section) => section.key === scope)) {
+      state.activeSection = scope;
+    }
+
+    renderWorkspace();
+    scrollEditorToSection();
+    window.requestAnimationFrame(focusSectionHeading);
+  }
+});
+const buildingScaling = createBuildingScalingController(elements, {
+  onSelectLevel(level) {
+    if (state.session) {
+      state.buildingLevelByFile.set(state.session.fileName, level);
+    }
+  },
+  onUpdateFormula(optionPath, formatted) {
+    return updateOption(optionPath, formatted);
+  },
+  onOverrideFormula(optionPath, formatted) {
+    if (!workspaceEditable()) {
+      return false;
+    }
+
+    try {
+      insertDocumentValue(state.session.document, optionPath, formatted);
+      state.session.exported = false;
+      refreshAfterMutation(optionPath, { reveal: false });
+      announce(`Created a local formula override for ${labelForKey(String(optionPath.at(-1) ?? ""))}.`, false, "Override created");
+      return true;
+    } catch (error) {
+      announce(error.message, true);
+      return false;
+    }
+  },
+  onOpenSetting(row) {
+    if (row.isLocal) {
+      navigateToOption(row.path);
+      return;
+    }
+
+    const source = state.workspace.files.find((file) => file.fileName === row.origin);
+    const generatedPath = row.entry.generatedCallPath;
+
+    if (generatedPath && state.session.document.index.byPath.has(pathKey(generatedPath))) {
+      navigateToOption(generatedPath);
+    } else if (source?.document.index.byPath.has(pathKey(row.path))) {
+      navigateTemplateTarget({ fileName: source.fileName, path: row.path });
+    } else {
+      announce(`Open ${row.origin || "the shared template"} with this file to see where ${row.label} is defined.`, true);
+    }
+  },
+  onOpenSchematic(level) {
+    if (state.session) {
+      state.buildingLevelByFile.set(state.session.fileName, level);
+    }
+
+    activateWorkspaceView("schematic", { focusContent: true });
+  },
+  onBackToSettings() {
+    state.activeWorkspaceView = "";
+    renderWorkspace();
+    scrollEditorToSection();
+    window.requestAnimationFrame(focusSectionHeading);
+  }
+});
+const guiStudio = createGuiStudioController(elements, {
+  renderField,
+  onLockControls: lockFormControls,
+  onAddAvailableSetting(owner, key) {
+    addAvailableSetting(owner, key, {
+      reveal: state.activeWorkspaceView !== "gui-studio" && !state.guiPreviewExpanded
+    });
+  },
+  onAddButtonAtSlot: addGuiButtonAtSlot,
+  onRemoveOption: removeOption,
+  onOpenOptionInSettings(option) {
+    if (state.guiPreviewExpanded) {
+      setGuiPreviewExpanded(false, { restoreFocus: false });
+    }
+
+    navigateToOption(option.path);
+  },
+  onOpenSoundSetting() {
+    if (!state.session) {
+      return;
+    }
+
+    const hasSound = state.session.document.index.byPath.has("sound");
+
+    if (state.guiSoundOpen) {
+      state.guiSoundOpen = false;
+      renderGuiSoundHost();
+      return;
+    }
+
+    if (!hasSound) {
+      if (!workspaceEditable()) {
+        return;
+      }
+
+      try {
+        const starter = defaultOptionForFile(state.schema, ["sound"])?.source
+          ?? "ENTITY_EXPERIENCE_ORB_PICKUP, 1, 1";
+        insertDocumentValue(state.session.document, ["sound"], starter);
+        state.guiSoundOpen = true;
+        state.session.exported = false;
+        refreshAfterMutation(["sound"], { reveal: false });
+        announce("Added opening sound.", false, "Setting added");
+      } catch (error) {
+        announce(error.message, true);
+      }
+      return;
+    }
+
+    state.guiSoundOpen = true;
+    renderGuiSoundHost();
+  },
+  onOpenMenuSettings() {
+    if (state.guiPreviewExpanded) {
+      setGuiPreviewExpanded(false, { restoreFocus: false });
+    }
+
+    state.activeWorkspaceView = "";
+    state.activeSection = state.sections[0]?.key ?? "";
+    renderWorkspace();
+    scrollEditorToSection();
+    window.requestAnimationFrame(focusSectionHeading);
+  },
+  onMaterializeOrOpen(option, { inStudio = false } = {}) {
+    if (!inStudio && state.guiPreviewExpanded) {
+      setGuiPreviewExpanded(false, { restoreFocus: false });
+    }
+
+    return materializeEffectiveEntry(option.path, option.label, {
+      reveal: !inStudio
+    });
+  },
+  onCommitTransaction(optionPath, { message, title } = {}) {
+    if (!workspaceEditable()) {
+      return;
+    }
+
+    state.session.exported = false;
+    refreshAfterMutation(optionPath, { reveal: false });
+
+    if (message) {
+      announce(message, false, title);
+    }
+  },
+  onConfirm: confirmEditorAction,
+  onAnnounce: announce
 });
 const editorContentNavigation = createEditorContentNavigation({
   transition: editorContentTransition,
-  currentFile: () => state.session?.fileName,
-  currentSection: () => state.activeSection,
+  currentFile: () => state.activeSchematicPath || state.session?.fileName,
+  currentSection: () => (state.activeWorkspaceView ? "" : state.activeSection),
   canNavigate: () => !state.guiPreviewExpanded && !document.querySelector("dialog[open]"),
   prepareCurrentFile: async () => {
     if (state.editorMode !== "source" || remoteWorkspaceIssue()?.key === "expired") {
@@ -428,6 +709,8 @@ elements.addSchematicForm.addEventListener("submit", async (event) => {
 
     if (state.activeSchematicPath) {
       state.activeSchematicPath = entry.path;
+    } else {
+      state.schematicAvailable = true;
     }
 
     renderWorkspace();
@@ -472,7 +755,7 @@ elements.expiredDialog.addEventListener("close", () => {
   }
 });
 document.querySelectorAll("[data-download-original]").forEach((button) => button.addEventListener("click", downloadOriginalFile));
-document.querySelectorAll("[data-preview-yaml]").forEach((button) => button.addEventListener("click", openPreview));
+elements.reviewButton.addEventListener("click", openPreview);
 document.querySelectorAll("[data-close-preview]").forEach((button) => button.addEventListener("click", () => elements.previewDialog.close()));
 document.querySelector("[data-open-source-editor]").addEventListener("click", async () => {
   const path = elements.previewFile.value || state.session?.fileName;
@@ -508,26 +791,14 @@ elements.useSavedForm.addEventListener("submit", useSavedSettings);
 elements.useSavedCloseButtons.forEach((button) => button.addEventListener("click", closeUseSavedDialog));
 elements.annotationForm.addEventListener("submit", saveAnnotationPolicies);
 elements.annotationCloseButtons.forEach((button) => button.addEventListener("click", closeAnnotationDialog));
-elements.guiPreviewUnplacedSearch.addEventListener("input", () => {
-  state.guiUnplacedQuery = elements.guiPreviewUnplacedSearch.value;
-
-  if (state.guiPreview) {
-    renderGuiUnplaced(state.guiPreview);
-  }
-});
-elements.guiPreviewUnplacedToggle.addEventListener("click", () => {
-  state.guiUnplacedCollapsed = !state.guiUnplacedCollapsed;
-  updateGuiUnplacedCollapse();
-});
-elements.guiPreviewStatesToggle.addEventListener("click", () => {
-  state.guiStatesCollapsed = !state.guiStatesCollapsed;
-  updateGuiStatesCollapse();
-});
 elements.guiPreviewLauncher.addEventListener("click", () => setGuiPreviewExpanded(true));
 elements.guiPreviewClose.addEventListener("click", () => setGuiPreviewExpanded(false));
 elements.guiPreviewBackdrop.addEventListener("click", () => setGuiPreviewExpanded(false));
 elements.addOutpostPage.addEventListener("click", addOutpostPage);
 elements.deleteOutpostPage.addEventListener("click", deleteOutpostPage);
+elements.openBuildingScaling?.addEventListener("click", () => {
+  activateWorkspaceView("building-scaling", { focusContent: true });
+});
 elements.workspaceFileSearch.addEventListener("input", () => {
   state.fileQuery = elements.workspaceFileSearch.value;
   renderWorkspaceFiles();
@@ -660,6 +931,14 @@ window.addEventListener("pagehide", editorContentTransition.cleanup);
 window.addEventListener("pagehide", schematicPreview.cleanup);
 
 window.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLocaleLowerCase("en-US") === "k") {
+    if (commandPalette.toggle(document.activeElement)) {
+      event.preventDefault();
+    }
+
+    return;
+  }
+
   const historyDirection = visualHistoryDirection(event);
 
   if (historyDirection && state.session && state.editorMode === "visual" && !usesNativeUndo(event.target)) {
@@ -813,6 +1092,17 @@ async function loadWorkspace(workspace, {
   sessionExpiryWarning = 0;
   sourceEditor?.setReadOnly(false);
   state.fileQuery = "";
+  state.activeSection = "";
+  state.activeWorkspaceView = "";
+  state.ranksMatrixScope = "";
+  state.guiSoundOpen = false;
+  state.buildingLevelByFile.clear();
+  reviewWarningSequence += 1;
+  reviewWarningCache = null;
+  commandPalette.invalidate(remoteSession?.link?.id ?? (workspace.sourceKind === "example" ? "example" : null));
+  ranksMatrix.clear();
+  elements.scalingTable.replaceChildren();
+  guiStudio.resetForFile();
   state.activeSchematicPath = "";
   state.replacingSchematicPath = "";
   state.addingSchematicTarget = null;
@@ -872,10 +1162,15 @@ async function prepareWorkspaceFileActivation(path) {
   });
   const messageMacros = messageMacroContext(state.workspace, session, defaultLanguageOptions, defaultConfigOptions);
   const messageTokens = collectMessageTokens(state.workspace, schema);
+  const schematicViewAvailable = Boolean(schematicFolderForBuilding(session.fileName, schema?.id));
+  const schematicAvailable = schematicViewAvailable &&
+    (await schematicSelectionForBuilding(state.workspace, session.fileName, schema.id)).resources.length > 0;
 
   return {
     session,
     schema,
+    schematicAvailable,
+    schematicViewAvailable,
     effectiveIndex,
     defaultLanguageOptions,
     defaultConfigOptions,
@@ -894,10 +1189,18 @@ function commitWorkspaceFileActivation(destination, {
 } = {}) {
   const fileChanged = state.session !== destination.session;
   Object.assign(state, destination);
+  sessionSchemas.set(state.session, {
+    fileName: state.session.fileName,
+    index: state.session.document.index,
+    schema: state.schema
+  });
+
+  state.activeSchematicPath = "";
 
   if (fileChanged) {
-    state.guiSelectedSlot = null;
-    state.activeSchematicPath = "";
+    state.ranksMatrixScope = "";
+    state.guiSoundOpen = false;
+    guiStudio.resetForFile(state.session.fileName);
   }
 
   state.workspace.activePath = state.session.fileName;
@@ -907,7 +1210,6 @@ function commitWorkspaceFileActivation(destination, {
   }
 
   state.query = "";
-  state.guiUnplacedQuery = "";
   state.viewMode = "all";
   state.collapsedGroups.clear();
   rebuildStructure();
@@ -915,16 +1217,26 @@ function commitWorkspaceFileActivation(destination, {
   state.activeSection = targetPath.length
     ? sectionKeyForPath(targetPath, state.sections) || state.sections[0]?.key || ""
     : state.sections[0]?.key ?? "";
+  state.activeWorkspaceView = "";
+
+  if (!targetPath.length) {
+    if (destination.schema?.id === "guis/schema") {
+      state.activeWorkspaceView = "gui-studio";
+    } else if (destination.schematicViewAvailable) {
+      state.activeWorkspaceView = "schematic";
+    }
+  }
 
   if (!render) {
     return;
   }
 
+  commandPalette.remember(state.session.fileName, { path: targetPath });
   renderWorkspace();
 
   if (targetPath.length) {
     expandOptionPath(targetPath);
-    revealOption(targetPath, { immediate: true });
+    revealOption(targetPath, { highlight: true });
   } else {
     scrollEditorToTop();
   }
@@ -961,6 +1273,247 @@ function rebuildStructure() {
   }
 }
 
+let effectivePreviewSequence = 0;
+
+function workspaceViewsForCurrentFile() {
+  if (!state.session || state.activeSchematicPath) {
+    return [];
+  }
+
+  const views = [];
+
+  if (state.schematicViewAvailable) {
+    views.push({ id: "schematic", label: state.schematicAvailable ? "Schematic preview" : "3D preview", icon: "fa-solid fa-cube" });
+  }
+
+  if (state.schema?.id === "guis/schema") {
+    views.push({ id: "gui-studio", label: "GUI Studio", icon: "fa-solid fa-table-cells-large" });
+  }
+
+  if (availableRankScopes(state.session.document.index).length) {
+    views.push({ id: "ranks-matrix", label: "Permissions Matrix", icon: "fa-solid fa-shield-halved" });
+  }
+
+  const scaling = buildBuildingScalingModel(
+    state.effectiveIndex ?? state.session.document.index,
+    state.session.document.index,
+    { schemaId: state.schema?.id }
+  );
+
+  if (scaling) {
+    views.push({ id: "building-scaling", label: "Level Scaling", icon: "fa-solid fa-table", model: scaling });
+  }
+
+  return views;
+}
+
+function activateWorkspaceView(viewId, { focusContent = false, scope = "" } = {}) {
+  const supported = workspaceViewsForCurrentFile().some((view) => view.id === viewId);
+  const nextView = supported ? viewId : "";
+
+  if (nextView === "ranks-matrix" && scope) {
+    state.ranksMatrixScope = scope;
+  }
+
+  state.activeWorkspaceView = nextView;
+
+  if (nextView) {
+    state.guiPreviewExpanded = false;
+  }
+
+  renderWorkspace();
+  scrollEditorToTop();
+
+  if (!desktopSidebarQuery.matches) {
+    setEditorNavigationDrawerOpen(false, { restoreFocus: false });
+  }
+
+  if (focusContent) {
+    window.requestAnimationFrame(focusSectionHeading);
+  }
+}
+
+function renderWorkspaceViews(views = workspaceViewsForCurrentFile()) {
+  elements.viewsPanel.hidden = views.length === 0;
+  elements.viewsList.replaceChildren();
+
+  for (const view of views) {
+    const active = state.activeWorkspaceView === view.id;
+    const node = element(
+      "button",
+      `editor-section editor-interactive-surface w-100 mw-100 min-w-0 overflow-hidden text-start d-flex align-items-center gap-2 align-self-stretch${active ? " is-active" : ""}`
+    );
+    node.type = "button";
+    node.dataset.editorView = view.id;
+    node.setAttribute("aria-current", active ? "true" : "false");
+    const icon = element("i", `${view.icon} flex-shrink-0`);
+    icon.setAttribute("aria-hidden", "true");
+    node.append(icon, element("span", "editor-section-label flex-grow-1 min-w-0 text-truncate", view.label));
+    node.addEventListener("click", () => {
+      activateWorkspaceView(view.id, { focusContent: true });
+    });
+    elements.viewsList.append(node);
+  }
+}
+
+function renderGuiSoundHost() {
+  const shouldShow = (state.activeWorkspaceView === "gui-studio" || state.guiPreviewExpanded) && state.guiSoundOpen;
+  const generalSection = state.sections[0];
+  const soundField = generalSection?.fields?.find((field) => samePath(field.path, ["sound"]));
+
+  if (!shouldShow || !soundField) {
+    if (!soundField) {
+      state.guiSoundOpen = false;
+    }
+
+    elements.guiSoundHost.hidden = true;
+    elements.guiSoundHost.replaceChildren();
+    return;
+  }
+
+  elements.guiSoundHost.hidden = false;
+  elements.guiSoundHost.replaceChildren(
+    renderField(soundField, generalSection.fields.indexOf(soundField), generalSection.fields, generalSection)
+  );
+}
+
+async function selectCommandPaletteItem(item) {
+  if (state.navigationDrawerOpen && !desktopSidebarQuery.matches) {
+    setEditorNavigationDrawerOpen(false, { restoreFocus: false });
+  }
+
+  if (state.guiPreviewExpanded) {
+    setGuiPreviewExpanded(false, { restoreFocus: false });
+  }
+
+  if (item.kind === "schematic") {
+    await openWorkspaceSchematic(item.fileName);
+    return;
+  }
+
+  if (state.editorMode === "source") {
+    await setEditorMode("visual", { focus: false });
+
+    if (state.editorMode === "source") {
+      return;
+    }
+  }
+
+  const targetPath = item.path ?? [];
+  const switchedFile = Boolean(state.activeSchematicPath || item.fileName !== state.session?.fileName);
+
+  if (switchedFile) {
+    const opened = await editorContentNavigation.openFile(item.fileName, {
+      targetPath,
+      focusContent: !targetPath.length
+    });
+
+    if (!opened) {
+      return;
+    }
+
+    if (!targetPath.length && item.sectionKey) {
+      await selectEditorSection(item.sectionKey, { resetView: true, focusContent: true });
+    }
+
+    return;
+  }
+
+  if (targetPath.length) {
+    await navigateToOption(targetPath);
+    return;
+  }
+
+  if (item.sectionKey && !state.activeWorkspaceView && state.activeSection === item.sectionKey) {
+    commandPalette.remember(item.fileName, { sectionKey: item.sectionKey });
+    window.requestAnimationFrame(focusSectionHeading);
+    return;
+  }
+
+  if (item.sectionKey) {
+    await selectEditorSection(item.sectionKey, { resetView: true, focusContent: true });
+    return;
+  }
+
+  commandPalette.remember(item.fileName);
+  if (state.activeWorkspaceView) {
+    activateWorkspaceView(state.activeWorkspaceView, { focusContent: true });
+  } else {
+    window.requestAnimationFrame(focusSectionHeading);
+  }
+}
+
+function renderActiveWorkspaceView(editable, views = workspaceViewsForCurrentFile()) {
+  const effective = state.effectiveIndex ?? state.session.document.index;
+  const view = state.activeWorkspaceView;
+  const isGui = state.schema?.id === "guis/schema";
+  const showGuiStudio = view === "gui-studio" && isGui;
+  const showGuiExpanded = !view && state.guiPreviewExpanded && isGui;
+  elements.guiPreview.hidden = !showGuiStudio && !showGuiExpanded;
+  elements.ranksMatrix.hidden = view !== "ranks-matrix";
+  elements.buildingScaling.hidden = view !== "building-scaling";
+  elements.sectionContent.hidden = Boolean(view);
+
+  const scaling = views.find((item) => item.id === "building-scaling");
+  elements.openBuildingScaling.hidden = view !== "schematic" || !scaling;
+
+  if (view === "schematic") {
+    schematicPreview.render({
+      workspace: state.workspace,
+      session: state.session,
+      schemaId: state.schema?.id,
+      configIndex: effective,
+      messageMacros: state.messageMacros,
+      desiredLevel: state.buildingLevelByFile.get(state.session.fileName)
+    });
+  } else {
+    elements.schematicPreview.hidden = true;
+    schematicPreview.suspend();
+  }
+
+  if (showGuiStudio || showGuiExpanded) {
+    const outpostPage = outpostPageDetails(state.session.fileName);
+    const outpostPages = outpostPage ? matchingOutpostPages(outpostPage) : [];
+    state.guiPreview = guiStudio.render({
+      fileName: state.session.fileName,
+      document: state.session.document,
+      effectiveIndex: effective,
+      sections: state.sections,
+      messageMacros: state.messageMacros,
+      messageTokens: state.messageTokens,
+      outpostPage,
+      outpostPages,
+      editableOutpost: Boolean(outpostPage && workspaceOutpostPageEditable(state.workspace, state.session.fileName)),
+      editable,
+      modalMode: showGuiExpanded
+    });
+    renderGuiSoundHost();
+  } else {
+    elements.outpostPageActions.hidden = true;
+    elements.guiSoundHost.hidden = true;
+    state.guiPreview = isGui
+      ? buildGuiPreview(effective, { macros: state.messageMacros })
+      : null;
+  }
+
+  if (view === "ranks-matrix") {
+    ranksMatrix.render({
+      index: state.session.document.index,
+      scope: state.ranksMatrixScope,
+      editable
+    });
+  } else if (view === "building-scaling") {
+    const desiredLevel = state.buildingLevelByFile.get(state.session.fileName) || 1;
+    buildingScaling.render({
+      model: scaling?.model,
+      activeLevel: desiredLevel,
+      hasPreview: state.schematicViewAvailable,
+      hasSchematic: state.schematicAvailable,
+      editable
+    });
+  }
+}
+
 function renderWorkspace() {
   renderFileDetails();
   renderWorkspaceFiles();
@@ -968,7 +1521,19 @@ function renderWorkspace() {
 
   if (state.activeSchematicPath) {
     elements.warnings.hidden = true;
-    renderGuiPreview();
+    elements.viewsPanel.hidden = true;
+    elements.guiPreview.hidden = true;
+    elements.ranksMatrix.hidden = true;
+    elements.buildingScaling.hidden = true;
+    elements.outpostPageActions.hidden = true;
+    elements.openBuildingScaling.hidden = true;
+    state.guiPreview = null;
+
+    if (state.guiPreviewExpanded) {
+      setGuiPreviewExpanded(false, { restoreFocus: false });
+    }
+
+    scheduleGuiPreviewLauncherUpdate();
     renderActiveSchematic();
     renderStatus();
     renderEditorMode();
@@ -976,19 +1541,29 @@ function renderWorkspace() {
     return;
   }
 
+  const supportedViews = workspaceViewsForCurrentFile();
+
+  if (state.activeWorkspaceView && !supportedViews.some((view) => view.id === state.activeWorkspaceView)) {
+    state.activeWorkspaceView = "";
+  }
+
+  const editable = workspaceEditable();
   renderWarnings();
-  renderGuiPreview();
-  schematicPreview.render({
-    workspace: state.workspace,
-    session: state.session,
-    schemaId: state.schema?.id,
-    configIndex: state.effectiveIndex ?? state.session.document.index,
-    messageMacros: state.messageMacros
-  });
   ensureVisibleSection();
   renderViewControls();
+  renderWorkspaceViews(supportedViews);
   renderSections();
-  renderActiveSection();
+
+  renderActiveWorkspaceView(editable, supportedViews);
+  if (!state.activeWorkspaceView) {
+    renderActiveSection();
+  } else {
+    elements.form.replaceChildren();
+    stickyGroupHeaders.refresh();
+    renderExpiredWorkspace();
+  }
+
+  scheduleGuiPreviewLauncherUpdate();
   renderStatus();
   renderEditorMode();
   window.requestAnimationFrame(updateSidebarResizerValues);
@@ -1336,6 +1911,7 @@ function setEditorNavigationDrawerOpen(expanded, { restoreFocus = true } = {}) {
 
   state.navigationDrawerOpen = expanded;
   renderEditorNavigation();
+  updateGuiPreviewLauncher();
 
   if (expanded) {
     elements.navigationClose.focus({ preventScroll: true });
@@ -1450,7 +2026,8 @@ function renderEditorNavigation() {
   elements.headerControls.hidden = mobileNavigation;
   elements.sidebarControls.hidden = !mobileNavigation;
   elements.headerActions.classList.toggle("me-auto", mobileNavigation);
-  elements.settingsOpen.classList.toggle("editor-header-icon-button", !mobileNavigation);
+  elements.controls.classList.toggle("gap-2", mobileNavigation);
+  elements.controls.classList.toggle("gap-3", !mobileNavigation);
   elements.settingsOpen.querySelector("span").classList.toggle("d-none", !mobileNavigation);
 
   if (elements.controls.parentElement !== controlsHost) {
@@ -1489,18 +2066,6 @@ function workspaceFileButton(session, name, addon, inheritedAddon) {
   button.append(heading);
   button.setAttribute("aria-current", session === state.session && !state.activeSchematicPath ? "page" : "false");
   button.addEventListener("click", async () => {
-    if (session === state.session && state.activeSchematicPath) {
-      state.activeSchematicPath = "";
-      renderWorkspace();
-      scrollEditorToTop();
-      if (!desktopSidebarQuery.matches) {
-        setEditorNavigationDrawerOpen(false, { restoreFocus: false });
-        focusSectionHeading();
-      }
-
-      return;
-    }
-
     const focusNavigation = document.activeElement === button;
     const mobileNavigation = !desktopSidebarQuery.matches;
     const opened = await openWorkspaceFile(session.fileName, {
@@ -1730,11 +2295,7 @@ async function removeActiveSchematic() {
       renderWorkspace();
     } else {
       state.activeSchematicPath = "";
-      if (context.config && context.config !== state.session) {
-        await activateWorkspaceFile(context.config.fileName);
-      } else {
-        renderWorkspace();
-      }
+      await activateWorkspaceFile(context.config?.fileName ?? state.session.fileName);
     }
 
     announce(`Removed schematic ${path}.`, false, "Schematic removed");
@@ -1768,6 +2329,7 @@ async function openWorkspaceSchematic(path) {
   }
 
   state.activeSchematicPath = path;
+  commandPalette.remember(path, { schematic: true });
   renderWorkspace();
   scrollEditorToTop();
   if (!desktopSidebarQuery.matches) {
@@ -1884,7 +2446,7 @@ function renderEditorMode({ focus = false } = {}) {
   elements.visualWorkspace.hidden = sourceMode;
   elements.sourceWorkspace.hidden = !sourceMode;
   elements.tools.hidden = schematicMode;
-  elements.sectionContent.hidden = schematicMode;
+  elements.sectionContent.hidden = schematicMode || Boolean(state.activeWorkspaceView);
   elements.editorModeSwitch.hidden = schematicMode;
   elements.scroll.classList.toggle("overflow-auto", !sourceMode);
   elements.scroll.classList.toggle("overflow-hidden", sourceMode);
@@ -1904,242 +2466,6 @@ function renderEditorMode({ focus = false } = {}) {
 
   scheduleGuiPreviewLauncherUpdate();
   renderEditorNavigation();
-}
-
-function renderGuiPreview() {
-  const isGui = !state.activeSchematicPath && state.schema?.id === "guis/schema";
-  elements.guiPreview.hidden = !isGui;
-
-  if (!isGui) {
-    state.guiPreview = null;
-    state.guiSelectedSlot = null;
-
-    if (state.guiPreviewExpanded) {
-      setGuiPreviewExpanded(false, { restoreFocus: false });
-    }
-
-    elements.outpostPageActions.hidden = true;
-    scheduleGuiPreviewLauncherUpdate();
-    return;
-  }
-
-  const preview = buildGuiPreview(state.effectiveIndex ?? state.session.document.index, {
-    macros: state.messageMacros
-  });
-  state.guiPreview = preview;
-  const previewMeta = [
-    element("span", "editor-pill fw-bold text-nowrap d-inline-flex align-items-center", `${preview.columns} × ${preview.rows}`),
-    element("span", "editor-pill fw-bold text-nowrap d-inline-flex align-items-center", pluralize(preview.options.length, "button")),
-    element("span", "editor-pill fw-bold text-nowrap d-inline-flex align-items-center", preview.type)
-  ];
-  const outpostPage = outpostPageDetails(state.session.fileName);
-  const outpostPages = outpostPage ? matchingOutpostPages(outpostPage) : [];
-
-  if (outpostPage) {
-    previewMeta.unshift(element(
-      "span",
-      "editor-pill fw-bold text-nowrap d-inline-flex align-items-center",
-      `Page ${outpostPage.page} of ${outpostPages.length}`
-    ));
-  }
-
-  elements.guiPreviewMeta.replaceChildren(...previewMeta);
-  elements.outpostPageActions.hidden = !outpostPage
-    || !workspaceOutpostPageEditable(state.workspace, state.session.fileName);
-  elements.deleteOutpostPage.disabled = outpostPages.length <= 1;
-  elements.deleteOutpostPage.title = outpostPages.length <= 1
-    ? "An outpost needs at least one page"
-    : `Delete outpost page ${outpostPage?.page}`;
-
-  const notices = [];
-
-  if (preview.inheritedCount) {
-    notices.push(`${pluralize(preview.inheritedCount, "button")} come from a shared template. Select one to customize it only for this file.`);
-  }
-
-  if (preview.collisions.length) {
-    notices.push(`${pluralize(preview.collisions.length, "slot")} contain more than one button.`);
-  }
-
-  if (preview.invalid.length) {
-    notices.push(`${pluralize(preview.invalid.length, "button position")} fall outside this inventory.`);
-  }
-
-  elements.guiPreviewNotice.textContent = notices.join(" ");
-  elements.guiPreviewNotice.hidden = notices.length === 0;
-  elements.guiPreviewHelp.textContent = preview.options.length
-    ? "Select a slot to configure its button. Drag local buttons with one fixed position to an empty slot."
-    : "Select an empty slot to add the first button to this menu.";
-
-  elements.guiPreviewGrid.dataset.inventoryType = preview.type.toLocaleUpperCase("en-US");
-  const layout = minecraftGuiLayout(preview.type, preview.rows);
-  const stage = element("div", "editor-inventory-stage position-relative w-100");
-  stage.style.aspectRatio = `${layout.width} / ${layout.height}`;
-  const canvas = element("canvas", "editor-inventory-canvas d-block w-100 h-100");
-  canvas.setAttribute("aria-hidden", "true");
-  const overlay = element("div", "editor-inventory-overlay position-absolute");
-  overlay.append(...preview.slots.map((slot, index) =>
-    guiSlot(slot, preview, layout.slots[index], layout)
-  ));
-  const loading = element("span", "editor-inventory-loading position-absolute fw-bold text-center", "Rendering Minecraft GUI…");
-  stage.append(canvas, loading, overlay);
-  elements.guiPreviewGrid.replaceChildren(stage);
-
-  const renderId = ++guiRenderSequence;
-  renderMinecraftGui(canvas, preview, {
-    title: previewGuiMessage(preview.title, state.messageMacros),
-    scale: minecraftGuiRenderScale(layout.width, canvas.clientWidth, window.devicePixelRatio)
-  }).then(() => {
-    if (renderId !== guiRenderSequence || !stage.isConnected) {
-      return;
-    }
-
-    stage.classList.add("is-ready");
-    loading.remove();
-  }).catch(() => {
-    if (renderId !== guiRenderSequence || !stage.isConnected) {
-      return;
-    }
-
-    stage.classList.add("has-render-error");
-    loading.textContent = "The Minecraft GUI could not be rendered. Slot editing is still available.";
-  });
-  renderGuiUnplaced(preview);
-  renderGuiStates(preview);
-  renderGuiSlotPane(preview);
-  scheduleGuiPreviewLauncherUpdate();
-}
-
-function renderGuiSlotPane(preview) {
-  const selected = preview.slots[state.guiSelectedSlot];
-  elements.guiPreviewWorkspace.classList.toggle("has-selected-slot", Boolean(selected));
-  elements.guiSlotPane.hidden = !selected;
-
-  if (!selected) {
-    state.guiSelectedSlot = null;
-    elements.guiSlotPane.replaceChildren();
-    return;
-  }
-
-  const heading = element("div", "d-flex align-items-start justify-content-between gap-3");
-  const copy = element("div", "min-w-0");
-  copy.append(
-    element("span", "editor-eyebrow", "Inventory slot"),
-    element("h2", "editor-gui-slot-pane-title mb-1 mt-1", `Slot ${selected.slot}`)
-  );
-  const close = headerIconButton("Close slot actions", "fa-solid fa-xmark", () => {
-    const slot = selected.slot;
-    state.guiSelectedSlot = null;
-    renderGuiSlotPane(preview);
-    updateGuiSlotSelection();
-    elements.guiPreviewGrid.querySelector(`[data-slot="${slot}"]`)?.focus();
-  });
-  heading.append(copy, close);
-
-  const body = element("div", "d-grid gap-2 mt-3");
-
-  if (!selected.options.length) {
-    body.append(element("p", "editor-gui-slot-pane-help editor-preview-copy mb-1", "This slot is empty and available for a new button."));
-    const add = element("button", "btn btn-site btn-site-primary d-inline-flex align-items-center justify-content-center gap-2 fw-bold");
-    add.type = "button";
-    add.append(element("i", "fa-solid fa-plus"), document.createTextNode("Add button here"));
-    add.addEventListener("click", () => addGuiButtonAtSlot(selected.slot));
-    body.append(add);
-  } else {
-    const collision = selected.options.length > 1;
-
-    if (collision) {
-      body.append(element(
-        "p",
-        "editor-gui-slot-pane-warning editor-preview-notice mb-1",
-        `${pluralize(selected.options.length, "button")} currently use this slot. Choose which one to configure or remove.`
-      ));
-    }
-
-    selected.options.forEach((option) => body.append(guiSlotOptionActions(option)));
-  }
-
-  elements.guiSlotPane.replaceChildren(heading, body);
-}
-
-function guiSlotOptionActions(option) {
-  const card = element("section", "editor-gui-slot-option rounded-3 p-3 d-grid gap-3");
-  const details = element("div", "d-grid gap-2 min-w-0");
-  details.append(element("strong", "d-block text-truncate", option.label));
-  const appearances = option.states.length ? option.states : [option];
-  details.append(...appearances.map((appearance) => guiSlotItemAppearance(option, appearance)));
-
-  if (option.inherited || option.generated) {
-    details.append(element(
-      "span",
-      "editor-pill fw-bold text-nowrap d-inline-flex align-items-center justify-self-start",
-      option.generated ? `Shared: ${option.generatedBy}` : `Inherited: ${option.origin}`
-    ));
-  }
-
-  const actions = element("div", "d-flex flex-wrap gap-2");
-  const configure = element("button", "btn btn-sm btn-site-secondary d-inline-flex align-items-center gap-2 flex-grow-1 justify-content-center");
-  const effectiveEntry = state.effectiveIndex?.byPath.get(pathKey(option.path));
-  const local = !option.inherited && !option.generated;
-  const canCustomize = local || canMaterializeEffectiveEntry(effectiveEntry);
-  const actionLabel = local
-    ? "Config"
-    : canCustomize
-      ? "Customize button"
-      : option.generated ? "Open shared settings" : "Open template";
-  configure.type = "button";
-  configure.append(
-    element("i", canCustomize ? "fa-solid fa-sliders" : "fa-solid fa-arrow-up-right-from-square"),
-    document.createTextNode(actionLabel)
-  );
-  configure.addEventListener("click", () => {
-    setGuiPreviewExpanded(false, { restoreFocus: false });
-    openGuiOption(option);
-  });
-  actions.append(configure);
-
-  if (!option.switchShared && !option.inherited && !option.generated) {
-    const remove = element("button", "btn btn-sm btn-site-danger d-inline-flex align-items-center gap-2");
-    remove.type = "button";
-    remove.append(element("i", "fa-solid fa-trash"), document.createTextNode("Remove button"));
-    remove.addEventListener("click", () => removeOption(option.path));
-    actions.append(remove);
-  }
-
-  card.append(details, actions);
-  return card;
-}
-
-function guiSlotItemAppearance(option, appearance) {
-  const conditional = option.states.length > 0;
-  const item = element("div", "editor-gui-slot-appearance d-grid gap-1 min-w-0");
-
-  if (conditional) {
-    item.append(element(
-      "span",
-      "editor-condition-label d-block fw-bold",
-      `${appearance.conditionLabel}:`
-    ));
-  }
-
-  const material = appearance.previewMaterial
-    || appearance.material
-    || option.previewMaterial
-    || option.material
-    || "Unspecified";
-  const preview = element("div", "editor-gui-item d-flex align-items-start gap-3 min-w-0");
-  preview.append(materialIconElement(material, {
-    className: "editor-gui-item-icon flex-shrink-0",
-    skull: appearance.previewSkull
-      || appearance.skull
-      || option.previewSkull
-      || option.representativeSkull
-      || option.skull,
-    components: appearance.components || option.components
-  }));
-  preview.append(guiItemNameTooltip(appearance, option));
-  item.append(preview);
-  return item;
 }
 
 function addGuiButtonAtSlot(slot) {
@@ -2194,7 +2520,7 @@ function guiOptionsGroup() {
 let guiPreviewLauncherFrame = 0;
 
 function scheduleGuiPreviewLauncherUpdate() {
-  if (!guiPreviewLauncherAvailable() && elements.guiPreviewLauncher.hidden) {
+  if (elements.guiPreview.hidden && !guiPreviewLauncherAvailable() && elements.guiPreviewLauncher.hidden) {
     return;
   }
 
@@ -2209,40 +2535,35 @@ function scheduleGuiPreviewLauncherUpdate() {
 }
 
 function updateGuiPreviewLauncher() {
-  const available = guiPreviewLauncherAvailable();
-
-  if (!available) {
-    elements.guiPreviewLauncher.hidden = true;
-    elements.guiPreviewLauncher.setAttribute("aria-expanded", state.guiPreviewExpanded ? "true" : "false");
-    return;
-  }
-
-  const previewBottom = elements.guiPreviewGrid.getBoundingClientRect().bottom;
-  const scrollTop = Math.max(0, elements.scroll.getBoundingClientRect().top);
-  const headerBottom = state.guiPreviewExpanded
+  const headerBottom = state.guiPreviewExpanded || elements.guiPreview.hidden
     ? Number.NEGATIVE_INFINITY
     : elements.header.getBoundingClientRect().bottom;
-  const slotStates = [...elements.guiPreviewGrid.querySelectorAll(".editor-inventory-slot")]
-    .map((slot) => ({
-      slot,
-      behindHeader: slot.getBoundingClientRect().bottom <= headerBottom
-    }));
-
-  const scrolledPast = previewBottom < scrollTop;
-  elements.guiPreviewLauncher.hidden = !scrolledPast || state.guiPreviewExpanded;
-  elements.guiPreviewLauncher.setAttribute("aria-expanded", state.guiPreviewExpanded ? "true" : "false");
+  const slotStates = elements.guiPreview.hidden
+    ? []
+    : [...elements.guiPreviewGrid.querySelectorAll(".editor-inventory-slot")]
+      .map((slot) => ({
+        slot,
+        behindHeader: slot.getBoundingClientRect().bottom <= headerBottom
+      }));
 
   for (const { slot, behindHeader } of slotStates) {
     if (slot.classList.contains("is-behind-editor-header") !== behindHeader) {
       slot.classList.toggle("is-behind-editor-header", behindHeader);
     }
   }
+
+  const showLauncher = guiPreviewLauncherAvailable()
+    && !state.guiPreviewExpanded
+    && (desktopSidebarQuery.matches || !state.navigationDrawerOpen);
+  elements.guiPreviewLauncher.hidden = !showLauncher;
+  elements.guiPreviewLauncher.setAttribute("aria-expanded", state.guiPreviewExpanded ? "true" : "false");
 }
 
 function guiPreviewLauncherAvailable() {
   return state.schema?.id === "guis/schema"
     && state.editorMode === "visual"
-    && !elements.guiPreview.hidden;
+    && !state.activeSchematicPath
+    && !state.activeWorkspaceView;
 }
 
 function setGuiPreviewExpanded(expanded, { restoreFocus = true } = {}) {
@@ -2251,6 +2572,11 @@ function setGuiPreviewExpanded(expanded, { restoreFocus = true } = {}) {
   }
 
   state.guiPreviewExpanded = expanded;
+
+  if (!expanded) {
+    state.guiSoundOpen = false;
+  }
+
   elements.guiPreview.classList.toggle("is-expanded", expanded);
   elements.guiPreviewBackdrop.hidden = !expanded;
   elements.guiPreviewLauncher.setAttribute("aria-expanded", expanded ? "true" : "false");
@@ -2263,6 +2589,13 @@ function setGuiPreviewExpanded(expanded, { restoreFocus = true } = {}) {
     elements.guiPreview.removeAttribute("role");
     elements.guiPreview.removeAttribute("aria-modal");
     elements.guiPreview.removeAttribute("aria-label");
+  }
+
+  const editable = workspaceEditable();
+
+  if (state.session && state.schema?.id === "guis/schema" && !state.activeSchematicPath) {
+    renderActiveWorkspaceView(editable);
+    renderExpiredWorkspace();
   }
 
   if (expanded) {
@@ -2377,443 +2710,31 @@ function outpostPageDetails(fileName) {
   };
 }
 
-function renderGuiUnplaced(preview) {
-  const query = state.guiUnplacedQuery.trim().toLocaleLowerCase("en-US");
-  elements.guiPreviewUnplacedSearch.value = state.guiUnplacedQuery;
-  const options = preview.unplaced.filter((option) => !query || [
-    option.key,
-    option.label,
-    option.material,
-    option.name,
-    option.lore,
-    ...option.states.flatMap((item) => [item.label, item.material, item.name, item.lore])
-  ].join(" ").toLocaleLowerCase("en-US").includes(query));
-  elements.guiPreviewUnplacedList.replaceChildren(...options.map(guiUnplacedOption));
-
-  if (query && !options.length) {
-    elements.guiPreviewUnplacedList.append(element("p", "editor-form-empty mb-0", "No other or unplaced buttons match this filter."));
-  }
-
-  elements.guiPreviewUnplaced.hidden = preview.unplaced.length === 0;
-  updateGuiUnplacedCollapse();
-}
-
-function guiUnplacedOption(option) {
-  const card = element("article", "editor-gui-unplaced editor-surface-card rounded-3 p-3");
-  const heading = element("div", "d-flex align-items-center justify-content-between gap-3");
-  const edit = element("button", "editor-icon-button editor-interactive-surface d-inline-grid flex-shrink-0");
-  edit.type = "button";
-  edit.setAttribute("aria-label", `Edit ${option.label}`);
-  edit.append(element("i", "fa-solid fa-pen"));
-  edit.addEventListener("click", () => openGuiOption(option));
-  heading.append(element("strong", "d-block text-light", option.label), edit);
-  card.append(heading);
-
-  if (option.states.length) {
-    card.append(guiAppearanceGrid(option, { singleColumn: true }));
-  } else {
-    const appearance = guiAppearanceButton(option, option, { direct: true });
-    const preview = element("div", "mt-2");
-    preview.append(appearance);
-    card.append(preview);
-  }
-
-  return card;
-}
-
-function updateGuiUnplacedCollapse() {
-  const collapsed = state.guiUnplacedCollapsed;
-  elements.guiPreviewUnplacedList.hidden = collapsed;
-  elements.guiPreviewUnplacedSearch.hidden = collapsed;
-  elements.guiPreviewUnplacedToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
-  elements.guiPreviewUnplacedToggle.setAttribute(
-    "aria-label",
-    collapsed ? "Expand other and unplaced buttons" : "Collapse other and unplaced buttons"
-  );
-  elements.guiPreviewUnplacedToggleIcon.className = collapsed
-    ? "fa-solid fa-chevron-down"
-    : "fa-solid fa-chevron-up";
-  elements.guiPreviewUnplacedToggleLabel.textContent = collapsed ? "Expand" : "Collapse";
-}
-
-function renderGuiStates(preview) {
-  const options = preview.options.filter((option) => option.states.length && option.slots.length);
-  elements.guiPreviewStates.hidden = options.length === 0;
-  elements.guiPreviewStatesList.replaceChildren(...options.map((option) => {
-    const card = element("article", "editor-gui-condition-card editor-surface-card min-w-0 rounded-3 p-3");
-    const cardKey = `${state.session.fileName}\u0000${option.path.join("\u0000")}`;
-    const collapsed = state.collapsedGuiStateCards.has(cardKey);
-    const title = element("div", "d-flex align-items-center justify-content-between gap-3");
-    const toggle = element("button", "editor-icon-button editor-interactive-surface d-inline-grid flex-shrink-0");
-    const toggleIcon = element("i", collapsed ? "fa-solid fa-chevron-down" : "fa-solid fa-chevron-up");
-    const statesId = nextControlId("editor-gui-condition-card");
-    toggle.type = "button";
-    toggle.setAttribute("aria-controls", statesId);
-    toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
-    toggle.setAttribute(
-      "aria-label",
-      `${collapsed ? "Expand" : "Collapse"} ${option.label} conditional appearances`
-    );
-    toggle.append(toggleIcon);
-    title.append(element("strong", "d-block", option.label), toggle);
-    card.append(title);
-    const states = guiAppearanceGrid(option);
-    states.id = statesId;
-    states.hidden = collapsed;
-    toggle.addEventListener("click", () => {
-      const nextCollapsed = !state.collapsedGuiStateCards.has(cardKey);
-
-      if (nextCollapsed) {
-        state.collapsedGuiStateCards.add(cardKey);
-      } else {
-        state.collapsedGuiStateCards.delete(cardKey);
-      }
-
-      states.hidden = nextCollapsed;
-      toggle.setAttribute("aria-expanded", nextCollapsed ? "false" : "true");
-      toggle.setAttribute(
-        "aria-label",
-        `${nextCollapsed ? "Expand" : "Collapse"} ${option.label} conditional appearances`
-      );
-      toggleIcon.className = nextCollapsed
-        ? "fa-solid fa-chevron-down"
-        : "fa-solid fa-chevron-up";
-    });
-    card.append(states);
-    return card;
-  }));
-  updateGuiStatesCollapse();
-}
-
-function guiAppearanceGrid(option, { singleColumn = false } = {}) {
-  const classes = singleColumn
-    ? "row row-cols-1 g-2 mt-0"
-    : "row row-cols-1 row-cols-md-2 g-2 mt-0";
-  const grid = element("div", classes);
-
-  for (const appearance of option.states) {
-    const column = element("div", "col");
-    column.append(guiAppearanceButton(option, appearance));
-    grid.append(column);
-  }
-
-  return grid;
-}
-
-function guiAppearanceButton(option, appearance, { direct = false } = {}) {
-  const button = element("button", "editor-gui-item-action editor-interactive-surface w-100 h-100 text-start rounded-3 p-3");
-  button.type = "button";
-  const material = appearance.previewMaterial
-    || appearance.material
-    || option.previewMaterial
-    || option.material
-    || "Unspecified";
-
-  if (!direct) {
-    button.append(element(
-      "span",
-      "editor-condition-label d-block fw-bold",
-      `${appearance.conditionLabel}:`
-    ));
-  }
-
-  const item = materialIconElement(material, {
-    className: "editor-gui-item-icon flex-shrink-0",
-    skull: appearance.previewSkull || appearance.skull || option.previewSkull || option.skull,
-    components: appearance.components
-  });
-  const tooltip = guiItemTooltip(appearance);
-  tooltip.classList.add("editor-gui-item-tooltip", "mw-100");
-  const itemPreview = element(
-    "span",
-    `editor-gui-item d-flex flex-column flex-sm-row align-items-start gap-3 min-w-0${direct ? "" : " mt-2"}`
-  );
-  itemPreview.append(item, tooltip);
-  button.append(itemPreview);
-
-  if (direct) {
-    button.setAttribute("aria-label", `Edit ${option.label}. ${material}`);
-    button.addEventListener("click", () => openGuiOption(option));
-    return button;
-  }
-
-  const action = appearance.inherited
-    ? `Customize this inherited appearance from ${appearance.origin}`
-    : appearance.generated
-      ? `Customize this shared appearance from ${appearance.generatedBy}`
-      : `Edit ${appearance.label}`;
-  button.setAttribute("aria-label", `${action}. ${appearance.conditionLabel}. ${material}`);
-  button.addEventListener("click", () => appearance.inherited || appearance.generated
-    ? materializeEffectiveEntry(appearance.path, `${option.label} · ${appearance.label}`)
-    : navigateToOption(appearance.path));
-  return button;
-}
-
-function updateGuiStatesCollapse() {
-  const collapsed = state.guiStatesCollapsed;
-  elements.guiPreviewStatesList.hidden = collapsed;
-  elements.guiPreviewStatesToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
-  elements.guiPreviewStatesToggle.setAttribute(
-    "aria-label",
-    collapsed ? "Expand all conditional appearances" : "Collapse all conditional appearances"
-  );
-  elements.guiPreviewStatesToggleIcon.className = collapsed
-    ? "fa-solid fa-chevron-down"
-    : "fa-solid fa-chevron-up";
-  elements.guiPreviewStatesToggleLabel.textContent = collapsed ? "Expand all" : "Collapse all";
-}
-
-function guiSlot(slot, preview, geometry, layout) {
-  const button = element("button", "editor-inventory-slot position-absolute");
-  button.type = "button";
-  button.dataset.slot = String(slot.slot);
-  const selected = state.guiSelectedSlot === slot.slot;
-  button.classList.toggle("is-selected", selected);
-  button.setAttribute("aria-pressed", selected ? "true" : "false");
-  positionGuiSlot(button, geometry, layout);
-  button.append(element("span", "editor-inventory-number position-absolute", String(slot.slot)));
-
-  if (!slot.options.length) {
-    button.setAttribute("aria-label", `Empty inventory slot ${slot.slot}. Add a button.`);
-    button.addEventListener("click", () => openGuiSlotPane(slot.slot));
-    configureGuiDropTarget(button, slot, preview);
-    return button;
-  }
-
-  const option = slot.options.at(-1);
-  const displayName = previewGuiText(option.previewName || option.name, state.messageMacros)
-    || option.displayName
-    || plainGuiText(option.previewName || option.name)
-    || option.label;
-  button.classList.add("has-button");
-  button.classList.toggle("is-inherited", option.inherited);
-  button.classList.toggle("has-collision", slot.options.length > 1);
-  const description = slot.options.length > 1
-    ? `Slot ${slot.slot}: ${slot.options.map((candidate) => candidate.label).join(", ")}`
-    : option.inherited
-      ? `${option.label} · ${guiMaterialDescription(option)} · inherited from ${option.origin}`
-      : `${option.label} · ${guiMaterialDescription(option)} · ${displayName}`;
-  button.setAttribute("aria-label", description);
-  const tooltip = guiItemTooltip(option);
-  tooltip.id = `editor-gui-tooltip-${slot.slot}`;
-  button.setAttribute("aria-describedby", tooltip.id);
-  button.append(tooltip);
-
-  if (!option.previewMaterial && option.stateMaterials.length) {
-    button.append(conditionalMaterialPreview(option));
-  }
-
-  if (option.states.length) {
-    const appearancePreview = element(
-      "span",
-      "editor-material-icon editor-inventory-condition-preview overflow-hidden"
-    );
-    const count = element("span", "editor-pill fw-bold text-nowrap editor-inventory-state-count position-absolute align-items-center text-center", String(option.states.length));
-    count.setAttribute("aria-label", pluralize(option.states.length, "conditional appearance"));
-    button.append(appearancePreview, count);
-    configureConditionalAppearancePreview(button, option, tooltip, appearancePreview, count);
-  }
-
-  if (option.inherited) {
-    const inherited = element("span", "editor-inventory-inherited position-absolute");
-    inherited.setAttribute("aria-label", "Inherited from shared template");
-    inherited.append(element("i", "fa-solid fa-link"));
-    button.append(inherited);
-  }
-
-  button.addEventListener("click", () => openGuiSlotPane(slot.slot));
-
-  const movable = !option.switchShared
-    && !option.inherited
-    && slot.options.length === 1
-    && ["slot", "coordinates"].includes(option.position?.kind);
-  button.draggable = movable;
-
-  if (movable) {
-    button.addEventListener("dragstart", (event) => {
-      event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", option.path.join("\u0000"));
-      button.classList.add("is-dragging");
-    });
-    button.addEventListener("dragend", () => button.classList.remove("is-dragging"));
-  }
-
-  configureGuiDropTarget(button, slot, preview);
-  return button;
-}
-
-function openGuiSlotPane(slot) {
-  state.guiSelectedSlot = slot;
-  renderGuiSlotPane(state.guiPreview);
-  updateGuiSlotSelection();
-  window.requestAnimationFrame(() => elements.guiSlotPane.focus?.());
-}
-
-function updateGuiSlotSelection() {
-  elements.guiPreviewGrid.querySelectorAll("[data-slot]").forEach((button) => {
-    const selected = Number(button.dataset.slot) === state.guiSelectedSlot;
-    button.classList.toggle("is-selected", selected);
-    button.setAttribute("aria-pressed", selected ? "true" : "false");
-  });
-}
-
-function configureConditionalAppearancePreview(button, option, tooltip, icon, count) {
-  let pointerInside = false;
-  let focused = false;
-  let activeIndex = 0;
-  let switchTimer = 0;
-
-  const stopTimer = () => {
-    window.clearTimeout(switchTimer);
-    switchTimer = 0;
-  };
-  const renderAppearance = () => {
-    const appearance = option.states[activeIndex];
-    updateMaterialIcon(icon, appearance.material || option.previewMaterial || option.material, {
-      skull: appearance.skull || option.previewSkull || option.skull,
-      components: appearance.components
-    });
-    count.textContent = `${activeIndex + 1}/${option.states.length}`;
-    count.setAttribute(
-      "aria-label",
-      `${appearance.conditionLabel}, appearance ${activeIndex + 1} of ${option.states.length}`
-    );
-    renderGuiItemTooltip(tooltip, appearance, {
-      position: activeIndex + 1,
-      total: option.states.length
-    });
-  };
-  const scheduleSwitch = () => {
-    stopTimer();
-
-    if (option.states.length < 2) {
-      return;
-    }
-
-    switchTimer = window.setTimeout(() => {
-      if (!button.isConnected || (!pointerInside && !focused)) {
-        stopTimer();
-        return;
-      }
-
-      activeIndex = (activeIndex + 1) % option.states.length;
-      renderAppearance();
-      scheduleSwitch();
-    }, GUI_CONDITION_PREVIEW_INTERVAL);
-  };
-  const start = () => {
-    if (button.classList.contains("is-previewing-conditions")) {
-      return;
-    }
-
-    activeIndex = 0;
-    button.classList.add("is-previewing-conditions");
-    renderAppearance();
-    scheduleSwitch();
-  };
-  const stop = () => {
-    if (pointerInside || focused) {
-      return;
-    }
-
-    stopTimer();
-    button.classList.remove("is-previewing-conditions");
-    clearMaterialIcon(icon);
-    count.textContent = String(option.states.length);
-    count.setAttribute("aria-label", pluralize(option.states.length, "conditional appearance"));
-    renderGuiItemTooltip(tooltip, option);
-  };
-
-  button.addEventListener("mouseenter", () => {
-    pointerInside = true;
-    start();
-  });
-  button.addEventListener("mouseleave", () => {
-    pointerInside = false;
-    stop();
-  });
-  button.addEventListener("focus", () => {
-    focused = true;
-    start();
-  });
-  button.addEventListener("blur", () => {
-    focused = false;
-    stop();
-  });
-}
-
-function conditionalMaterialPreview(option) {
-  const materials = option.stateMaterials.slice(0, 4);
-  const preview = element("span", "editor-inventory-conditional-materials position-absolute");
-  preview.dataset.count = String(materials.length);
-
-  for (const material of materials) {
-    const appearance = option.states.find((state) => state.material === material);
-    preview.append(materialIconElement(material, {
-      className: "editor-inventory-conditional-material",
-      skull: appearance?.skull || "",
-      components: appearance?.components
-    }));
-  }
-
-  return preview;
-}
-
-function guiMaterialDescription(option) {
-  if (option.previewMaterial) {
-    return option.previewMaterial;
-  }
-
-  if (option.material && option.material !== "Unspecified") {
-    return option.material;
-  }
-
-  if (option.stateMaterials?.length) {
-    return pluralize(option.stateMaterials.length, "conditional material");
-  }
-
-  return "no material";
-}
-
-function positionGuiSlot(button, geometry, layout) {
-  if (!geometry) {
-    button.hidden = true;
-    return;
-  }
-
-  button.style.left = `${geometry.x / layout.width * 100}%`;
-  button.style.top = `${geometry.y / layout.height * 100}%`;
-  button.style.width = `${geometry.width / layout.width * 100}%`;
-  button.style.height = `${geometry.height / layout.height * 100}%`;
-}
-
-function openGuiOption(option) {
-  if (!option.inherited && !option.generated) {
-    navigateToOption(option.path);
-    return;
-  }
-
-  materializeEffectiveEntry(option.path, option.label);
-}
-
-async function materializeEffectiveEntry(optionPath, label) {
+async function materializeEffectiveEntry(optionPath, label, { reveal = true } = {}) {
+  const session = state.session;
   const entry = state.effectiveIndex?.byPath.get(pathKey(optionPath));
+  const locked = !workspaceEditable();
+  const isFinal = Boolean(entry?.annotations?.some((annotation) => annotation.id === "final"));
 
-  if (!canMaterializeEffectiveEntry(entry)) {
+  if (locked || isFinal || !canMaterializeEffectiveEntry(entry)) {
     const generatedCall = entry?.generatedCallPath
       && state.session.document.index.byPath.get(pathKey(entry.generatedCallPath));
 
     if (generatedCall) {
-      navigateToOption(generatedCall.path);
+      await navigateToOption(generatedCall.path);
       announce(`${label} uses shared values from “${entry.generatedBy}”. Edit its input values here, or make the reused values independent first.`, true, "Shared value unavailable");
       return;
     }
 
-    const parent = state.workspace.files.find((session) => session.fileName === entry?.origin);
+    const parent = state.workspace.files.find((file) => file.fileName === entry?.origin);
 
     if (parent) {
       openWorkspaceFile(parent.fileName);
       announce(`Opened the shared template that defines ${label}.`, false, "Config opened");
+    } else if (locked) {
+      announce("Reconnect or start a new editing session before customizing inherited settings here.", true, "Session read-only");
+    } else if (isFinal) {
+      announce(`${label} is marked [final] by ${entry?.origin || "its parent template"} and cannot be overridden here.`, true, "Override disabled");
     } else {
       announce(`Open ${entry?.origin || "the shared template"} with this file to customize these shared settings safely.`, true);
     }
@@ -2832,125 +2753,33 @@ async function materializeEffectiveEntry(optionPath, label) {
     return;
   }
 
+  if (state.session !== session || !workspaceEditable()) {
+    return;
+  }
+
   try {
-    insertDocumentValue(state.session.document, optionPath, entry.source);
-    state.session.exported = false;
-    refreshAfterMutation(optionPath, { reveal: true });
+    insertDocumentValue(session.document, optionPath, entry.source);
+    session.exported = false;
+
+    if (!reveal && state.activeWorkspaceView === "gui-studio") {
+      guiStudio.focusOption(optionPath);
+    }
+
+    refreshAfterMutation(optionPath, { reveal });
     announce(`Created a local override for ${label}. You can now edit it without changing ${source}.`, false, "Local override created");
   } catch (error) {
     announce(error.message, true);
   }
 }
 
-function configureGuiDropTarget(element, slot, preview) {
-  element.addEventListener("dragover", (event) => {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-    element.classList.add("is-drop-target");
-  });
-  element.addEventListener("dragleave", () => element.classList.remove("is-drop-target"));
-  element.addEventListener("drop", (event) => {
-    event.preventDefault();
-    element.classList.remove("is-drop-target");
-    const path = event.dataTransfer.getData("text/plain").split("\u0000").filter(Boolean);
-    const option = preview.options.find((candidate) => samePath(candidate.path, path));
-
-    if (option) {
-      moveGuiOption(option, slot.slot, preview);
-    }
-  });
-}
-
-function moveGuiOption(option, nextSlot, preview) {
-  if (!["slot", "coordinates"].includes(option.position?.kind)) {
-    return;
-  }
-
-  const occupied = preview.slots[nextSlot]?.options.some((candidate) => !samePath(candidate.path, option.path));
-
-  if (occupied) {
-    announce(`Slot ${nextSlot} is already occupied. Move or edit that button first.`, true, "Slot unavailable");
-    return;
-  }
-
-  if (option.slots.includes(nextSlot)) {
-    return;
-  }
-
-  try {
-    if (option.position.kind === "slot") {
-      replaceDocumentValue(state.session.document, option.position.path, String(nextSlot));
-    } else {
-      const nextX = nextSlot % preview.columns + 1;
-      const nextY = Math.floor(nextSlot / preview.columns) + 1;
-      replaceDocumentValue(state.session.document, option.position.xPath, String(nextX));
-      replaceDocumentValue(state.session.document, option.position.yPath, String(nextY));
-    }
-
-    state.session.exported = false;
-    refreshAfterMutation(option.path);
-    announce(`Moved ${option.label} to slot ${nextSlot}.`, false, "Setting moved");
-  } catch (error) {
-    announce(error.message, true);
-  }
-}
-
-function guiItemTooltip(option) {
-  const tooltip = element("span", "editor-minecraft-tooltip");
-  tooltip.role = "tooltip";
-  renderGuiItemTooltip(tooltip, option);
-  return tooltip;
-}
-
-function guiItemNameTooltip(appearance, fallback) {
-  const tooltip = element("span", "editor-minecraft-tooltip editor-gui-item-tooltip mw-100");
-  tooltip.role = "tooltip";
-  const name = previewGuiMessage(
-    appearance.previewName ?? appearance.name ?? fallback.previewName ?? fallback.name,
-    state.messageMacros
-  );
-  tooltip.append(messagePreviewElement(name, {
-    compact: true,
-    macros: state.messageMacros,
-    showHeading: false
-  }));
-  return tooltip;
-}
-
-function renderGuiItemTooltip(tooltip, appearance, cycle = null) {
-  const contents = [];
-
-  if (cycle) {
-    const header = element("span", "editor-condition-label d-grid gap-1");
-    const label = element("span", "d-flex align-items-center justify-content-between gap-3");
-    label.append(
-      element("span", "", `${appearance.conditionLabel}:`),
-      element("span", "editor-minecraft-tooltip-position flex-shrink-0", `${cycle.position}/${cycle.total}`)
-    );
-    header.append(label);
-    if (cycle.total > 1) {
-      const progress = element("span", "editor-minecraft-tooltip-progress d-block overflow-hidden");
-      progress.style.setProperty(
-        "--editor-condition-preview-duration",
-        `${GUI_CONDITION_PREVIEW_INTERVAL}ms`
-      );
-      header.append(progress);
-    }
-
-    contents.push(header);
-  }
-
-  contents.push(messagePreviewElement(guiTooltipMessage(appearance, state.messageMacros), {
-    compact: true,
-    macros: state.messageMacros,
-    showHeading: false
-  }));
-  tooltip.replaceChildren(...contents);
-}
-
 function updateView({ query = state.query, mode = state.viewMode, focusSearch = false }) {
+  const wasSpecialView = Boolean(state.activeWorkspaceView);
   state.query = query;
   state.viewMode = String(query).trim() ? "all" : mode;
+
+  if (wasSpecialView && (String(query).trim() || state.viewMode !== "all")) {
+    state.activeWorkspaceView = "";
+  }
 
   const firstMatch = state.query
     ? firstMatchingFieldPath(state.sections, {
@@ -2961,6 +2790,7 @@ function updateView({ query = state.query, mode = state.viewMode, focusSearch = 
     : null;
 
   if (firstMatch) {
+    state.activeWorkspaceView = "";
     expandOptionPath(firstMatch);
     const sectionKey = sectionKeyForPath(firstMatch, state.sections);
 
@@ -2969,10 +2799,18 @@ function updateView({ query = state.query, mode = state.viewMode, focusSearch = 
     }
   }
 
+  const editable = workspaceEditable();
+
+  if (wasSpecialView && !state.activeWorkspaceView) {
+    renderWorkspaceViews();
+    renderActiveWorkspaceView(editable);
+  }
+
   ensureVisibleSection();
   renderViewControls();
   renderSections();
   renderActiveSection();
+  scheduleGuiPreviewLauncherUpdate();
 
   if (state.query) {
     if (firstMatch) {
@@ -3083,7 +2921,7 @@ function renderSections() {
     const button = element("button", "editor-section editor-interactive-surface w-100 mw-100 min-w-0 overflow-hidden text-start d-flex align-items-center justify-content-between gap-2 align-self-stretch");
     button.type = "button";
     button.dataset.editorSectionKey = section.key;
-    const active = section.key === state.activeSection;
+    const active = !state.activeWorkspaceView && section.key === state.activeSection;
     button.classList.toggle("is-active", active);
     button.setAttribute("aria-current", active ? "true" : "false");
     button.append(element("span", "editor-section-label flex-grow-1 min-w-0 text-truncate", section.label));
@@ -3129,10 +2967,14 @@ function selectEditorSection(sectionKey, detail = {}) {
 
 function commitSectionNavigation(sectionKey, {
   optionPath = [],
+  alignGroup = false,
   resetView = false,
   focusSidebar = false,
   focusContent = false
 } = {}) {
+  const leavingSpecialView = Boolean(state.activeWorkspaceView);
+  state.activeWorkspaceView = "";
+
   if (resetView) {
     state.query = "";
     state.viewMode = "all";
@@ -3140,12 +2982,21 @@ function commitSectionNavigation(sectionKey, {
     renderViewControls();
   }
 
+  commandPalette.remember(state.session.fileName, { sectionKey, path: optionPath });
   state.activeSection = sectionKey;
+
+  if (leavingSpecialView) {
+    const editable = workspaceEditable();
+    renderWorkspaceViews();
+    renderActiveWorkspaceView(editable);
+  }
+
   renderSections();
   renderActiveSection();
+  scheduleGuiPreviewLauncherUpdate();
 
   if (optionPath.length) {
-    revealOption(optionPath, { immediate: true });
+    revealOption(optionPath, { highlight: true, alignGroup });
   } else {
     scrollEditorToSection();
   }
@@ -3232,6 +3083,33 @@ function renderActiveSection() {
     ));
   }
 
+  if (availableRankScopes(state.session.document.index).some((scope) => scope.id === section.key)) {
+    const matrixBtn = button(
+      "Permissions matrix",
+      "fa-solid fa-shield-halved",
+      "btn btn-sm btn-site-secondary d-inline-flex align-items-center gap-2"
+    );
+    matrixBtn.addEventListener("click", () => {
+      activateWorkspaceView("ranks-matrix", { focusContent: true, scope: section.key });
+    });
+    elements.sectionActions.append(matrixBtn);
+  }
+
+  for (const view of workspaceViewsForCurrentFile()) {
+    if (view.id !== "schematic" && view.id !== "building-scaling") {
+      continue;
+    }
+
+    const shortcut = button(
+      view.label,
+      view.icon,
+      "btn btn-sm btn-site-secondary d-inline-flex align-items-center gap-2"
+    );
+    shortcut.dataset.viewShortcut = view.id;
+    shortcut.addEventListener("click", () => activateWorkspaceView(view.id, { focusContent: true }));
+    elements.sectionActions.append(shortcut);
+  }
+
   const sectionOverview = templateOwnerOverview(section.path);
 
   if (sectionOverview) {
@@ -3312,6 +3190,17 @@ function renderGroup(group, depth) {
       `Edit inheritance rules for ${groupLabel}`,
       "fa-solid fa-shield-halved",
       () => openAnnotationDialog(group.path, groupLabel)
+    ));
+  }
+
+  if (state.schema?.id === "guis/schema" && group.path.length === 2 && group.path[0] === "options") {
+    actions.append(headerIconButton(
+      `Open ${groupLabel} in GUI Studio`,
+      "fa-solid fa-table-cells-large",
+      () => {
+        guiStudio.focusOption(group.path);
+        activateWorkspaceView("gui-studio", { focusContent: true });
+      }
     ));
   }
 
@@ -3420,7 +3309,7 @@ function renderField(field, index, fields, owner) {
     field: fieldForRendering(field),
     schemaId: state.schema?.id ?? "",
     changed,
-    editable: state.session.document.editable,
+    editable: workspaceEditable(),
     actions: {
       onChange: updateOption,
       onUndo: undoOption,
@@ -4385,15 +4274,25 @@ function findImportedAnchorDeclaration(name) {
 }
 
 function renameOption(optionPath, nextKey) {
-  const conditionalOutput = isConditionalOutputPath(optionPath.slice(0, -1));
-  const nextPath = renameDocumentKey(state.session.document, optionPath, nextKey);
-
-  if (conditionalOutput && nextKey === "else") {
-    moveFallbackToEnd(state.session.document, nextPath);
+  if (!workspaceEditable()) {
+    return null;
   }
 
+  const conditionalOutput = isConditionalOutputPath(optionPath.slice(0, -1));
+  const nextPath = applyDocumentTransaction(state.session.document, (document) => {
+    const renamed = renameDocumentKey(document, optionPath, nextKey);
+
+    if (conditionalOutput && renamed.at(-1) === "else") {
+      const siblings = directChildren(document.index, renamed.slice(0, -1));
+      moveDocumentMappingEntryToIndex(document, renamed, siblings.length - 1);
+    }
+
+    return renamed;
+  });
+
+  guiStudio.handleRenamePath(optionPath, nextPath);
   state.session.exported = false;
-  refreshAfterMutation(nextPath);
+  refreshAfterMutation(nextPath, { reveal: !state.activeWorkspaceView });
   announce(`Renamed entry to ${labelForKey(nextKey)}.`, false, "Entry renamed");
   return nextPath;
 }
@@ -4402,36 +4301,20 @@ function moveOption(optionPath, direction) {
   try {
     moveDocumentMappingEntry(state.session.document, optionPath, direction);
     state.session.exported = false;
-    refreshAfterMutation(optionPath, { reveal: true });
+    refreshAfterMutation(optionPath, { reveal: !state.activeWorkspaceView });
     announce(direction < 0 ? "Moved condition up." : "Moved condition down.", false, "Setting moved");
   } catch (error) {
     announce(error.message, true);
   }
 }
 
-function moveFallbackToEnd(document, fallbackPath) {
-  const parentPath = fallbackPath.slice(0, -1);
+async function updateOption(optionPath, replacement, { literal = false, renderDelay = 0 } = {}) {
+  const session = state.session;
 
-  while (true) {
-    const siblings = directMappingEntries(document, parentPath);
-    const fallbackIndex = siblings.findIndex((entry) => samePath(entry.path, fallbackPath));
-
-    if (fallbackIndex < 0 || fallbackIndex === siblings.length - 1) {
-      return;
-    }
-
-    moveDocumentMappingEntry(document, fallbackPath, 1);
+  if (!session || !workspaceEditable()) {
+    return false;
   }
-}
 
-function directMappingEntries(document, parentPath) {
-  return document.index.entries.filter((entry) =>
-    entry.path.length === parentPath.length + 1
-      && parentPath.every((segment, index) => entry.path[index] === segment)
-  );
-}
-
-async function updateOption(optionPath, replacement, { literal, renderDelay = 0 }) {
   try {
     const warning = riskyChangeWarning(optionPath, replacement);
 
@@ -4443,16 +4326,19 @@ async function updateOption(optionPath, replacement, { literal, renderDelay = 0 
       return false;
     }
 
-    if (literal) {
-      replaceDocumentLiteral(state.session.document, optionPath, replacement);
-    } else {
-      replaceDocumentValue(state.session.document, optionPath, replacement);
+    if (state.session !== session || !workspaceEditable()) {
+      return false;
     }
 
-    state.session.exported = false;
+    if (literal) {
+      replaceDocumentLiteral(session.document, optionPath, replacement);
+    } else {
+      replaceDocumentValue(session.document, optionPath, replacement);
+    }
+
+    session.exported = false;
 
     if (renderDelay > 0) {
-      const session = state.session;
       recordVisualHistory(visualHistoryFor(), session.document, optionPath);
       window.setTimeout(() => {
         if (state.session === session) {
@@ -4475,7 +4361,7 @@ async function resetOptionToDefault(optionPath, defaultOption) {
     return;
   }
 
-  const label = optionPath.map(labelForKey).join(" / ");
+  const label = optionPath.map(labelForKey).join(" → ");
   announce(`Reset ${label} to its default value.`);
 }
 
@@ -4530,10 +4416,14 @@ function riskyChangeWarning(path, replacement) {
 }
 
 function undoOption(optionPath) {
+  if (!workspaceEditable()) {
+    return;
+  }
+
   if (documentAnnotationChanged(state.session.document, optionPath)) {
     undoDocumentAnnotationChange(state.session.document, optionPath);
     state.session.exported = false;
-    refreshAfterMutation(optionPath, { reveal: true });
+    refreshAfterMutation(optionPath, { reveal: !state.activeWorkspaceView });
     announce("Restored the previous inheritance rules.", false, "Change restored");
     return;
   }
@@ -4541,7 +4431,7 @@ function undoOption(optionPath) {
   if (documentAnchorChanged(state.session.document, optionPath)) {
     undoDocumentAnchorRename(state.session.document, optionPath);
     state.session.exported = false;
-    refreshAfterMutation(optionPath, { reveal: true });
+    refreshAfterMutation(optionPath, { reveal: !state.activeWorkspaceView });
     announce("Restored the previous shared value name and linked settings.", false, "Change restored");
     return;
   }
@@ -4586,20 +4476,32 @@ function undoOption(optionPath) {
   }
 }
 
-async function removeOption(optionPath) {
-  const label = optionPath.map(labelForKey).join(" / ");
+async function removeOption(optionPath, slotCount = 0) {
+  const session = state.session;
+
+  if (!session || !workspaceEditable()) {
+    return;
+  }
+
+  const label = optionPath.map(labelForKey).join(" → ");
 
   if (!await confirmEditorAction({
-    title: "Remove this setting?",
-    message: `Remove ${label}? This setting can be removed from the file.`,
-    confirmLabel: "Remove setting"
+    title: slotCount > 1 ? "Delete this shared button?" : "Remove this setting?",
+    message: slotCount > 1
+      ? `Deleting ${label} removes it from all ${slotCount} slots.`
+      : `Remove ${label} from this file?`,
+    confirmLabel: slotCount > 1 ? `Delete from all ${slotCount} slots` : "Remove setting"
   })) {
     return;
   }
 
+  if (state.session !== session || !workspaceEditable()) {
+    return;
+  }
+
   try {
-    removeDocumentEntry(state.session.document, optionPath);
-    state.session.exported = false;
+    removeDocumentEntry(session.document, optionPath);
+    session.exported = false;
     refreshAfterMutation(optionPath);
     announce(`Removed ${label}.`, false, "Setting removed");
   } catch (error) {
@@ -4616,6 +4518,7 @@ function refreshAfterMutation(optionPath, { reveal = false, recordHistory = true
   const previousSections = state.sections;
 
   if (reveal) {
+    state.activeWorkspaceView = "";
     state.query = "";
     state.viewMode = "all";
     expandOptionPath(optionPath);
@@ -4649,7 +4552,7 @@ function refreshAfterMutation(optionPath, { reveal = false, recordHistory = true
 
   if (reveal) {
     revealOption(optionPath);
-  } else if (state.activeSection !== previousActiveSection) {
+  } else if (!state.activeWorkspaceView && state.activeSection !== previousActiveSection) {
     scrollEditorToSection();
   }
 }
@@ -4686,8 +4589,13 @@ function applyVisualHistory(direction) {
 
 function refreshEffectivePreview() {
   const session = state.session;
+  const sequence = ++effectivePreviewSequence;
   effectiveIndexForSession(state.workspace, session, { templateProfileForKey }).then((index) => {
-    if (state.session !== session) {
+    if (sequence !== effectivePreviewSequence || state.session !== session) {
+      return;
+    }
+
+    if (index === session.document.index && state.effectiveIndex === index) {
       return;
     }
 
@@ -4698,17 +4606,18 @@ function refreshEffectivePreview() {
       workspace: state.workspace,
       session
     });
-    schematicPreview.render({
-      workspace: state.workspace,
-      session,
-      schemaId: state.schema?.id,
-      configIndex: index,
-      messageMacros: state.messageMacros
-    });
-    renderGuiPreview();
+    const editable = workspaceEditable();
+    const views = workspaceViewsForCurrentFile();
+    renderWorkspaceViews(views);
+
+    if (state.activeWorkspaceView || state.guiPreviewExpanded) {
+      renderActiveWorkspaceView(editable, views);
+      return;
+    }
+
     renderActiveSection();
   }).catch(() => {
-    if (state.session === session) {
+    if (sequence === effectivePreviewSequence && state.session === session) {
       state.effectiveIndex = session.document.index;
     }
   });
@@ -4745,7 +4654,7 @@ function scrollEditorToSection() {
   });
 }
 
-function revealOption(optionPath, { highlight = false, immediate = false } = {}) {
+function revealOption(optionPath, { highlight = false, immediate = false, alignGroup = false } = {}) {
   const reveal = () => {
     const target = findOptionTarget(elements.form, optionPath);
 
@@ -4754,10 +4663,14 @@ function revealOption(optionPath, { highlight = false, immediate = false } = {})
       return;
     }
 
-    target.scrollIntoView({
-      behavior: editorPrefersReducedMotion() ? "auto" : "smooth",
-      block: "center"
-    });
+    if (alignGroup && target.classList.contains("editor-group")) {
+      stickyGroupHeaders.scrollToGroup(target, { instant: true });
+    } else {
+      target.scrollIntoView({
+        behavior: highlight || editorPrefersReducedMotion() ? "instant" : "smooth",
+        block: "center"
+      });
+    }
 
     if (highlight) {
       target.classList.add("is-search-hit");
@@ -4774,23 +4687,15 @@ function revealOption(optionPath, { highlight = false, immediate = false } = {})
   }
 }
 
-function navigateToOption(optionPath) {
+function navigateToOption(optionPath, { alignGroup = false } = {}) {
   const sectionKey = sectionKeyForPath(optionPath, state.sections);
-  const focusContent = contentTriggerOwnsFocus();
+  const detail = { optionPath, alignGroup, resetView: true, focusContent: contentTriggerOwnsFocus() };
 
-  if (sectionKey && sectionKey !== state.activeSection) {
-    return selectEditorSection(sectionKey, {
-      optionPath,
-      resetView: true,
-      focusContent
-    });
+  if (sectionKey && (sectionKey !== state.activeSection || state.activeWorkspaceView)) {
+    return selectEditorSection(sectionKey, detail);
   }
 
-  commitSectionNavigation(state.activeSection, {
-    optionPath,
-    resetView: true,
-    focusContent
-  });
+  commitSectionNavigation(state.activeSection, detail);
   return Promise.resolve(true);
 }
 
@@ -4826,9 +4731,27 @@ function focusSectionButton(sectionKey) {
 }
 
 function focusSectionHeading() {
-  elements.sectionTitle.tabIndex = -1;
-  elements.sectionTitle.focus({ preventScroll: true });
-  elements.sectionTitle.addEventListener("blur", () => elements.sectionTitle.removeAttribute("tabindex"), { once: true });
+  const target = state.activeWorkspaceView === "gui-studio"
+    ? elements.guiStudioTitle
+    : state.activeWorkspaceView === "ranks-matrix"
+      ? elements.ranksTitle
+      : state.activeWorkspaceView === "building-scaling"
+        ? elements.scalingTitle
+        : state.activeWorkspaceView === "schematic"
+          ? elements.schematicPreviewTitle
+          : elements.sectionTitle;
+
+  if (!target) {
+    return;
+  }
+
+  const restoreTabIndex = target === elements.sectionTitle;
+  target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+
+  if (restoreTabIndex) {
+    target.addEventListener("blur", () => target.removeAttribute("tabindex"), { once: true });
+  }
 }
 
 function mappingSpec(group, { entryKey = "", guiSlot = null } = {}) {
@@ -4966,7 +4889,7 @@ function availableSettingsHelp(owner, preferred, requiredMissing, scope) {
     : "Choose a setting to add.";
 }
 
-function addAvailableSetting(owner, key) {
+function addAvailableSetting(owner, key, { reveal = true } = {}) {
   const setting = owner.availableFields.find((candidate) => candidate.key === key);
 
   if (!setting) {
@@ -4974,7 +4897,7 @@ function addAvailableSetting(owner, key) {
   }
 
   if (state.session.document.index.byPath.has(pathKey(setting.path))) {
-    refreshAfterMutation(setting.path, { reveal: true });
+    refreshAfterMutation(setting.path, { reveal });
     announce(`${setting.label} is already present in this file.`);
     return;
   }
@@ -4995,7 +4918,7 @@ function addAvailableSetting(owner, key) {
     }
 
     state.session.exported = false;
-    refreshAfterMutation(setting.path, { reveal: true });
+    refreshAfterMutation(setting.path, { reveal });
     announce(`Added ${setting.label}.`, false, "Setting added");
   } catch (error) {
     announce(error.message, true);
@@ -5312,7 +5235,7 @@ function openMappingDialog(group, { guiSlot = null } = {}) {
   state.mappingTemplates = spec.templates && guiSlot === null ? mappingTemplates(group) : [];
   elements.mappingEyebrow.textContent = spec.eyebrow;
   elements.mappingDescriptionCopy.textContent = spec.descriptionCopy;
-  elements.mappingParent.textContent = spec.parentLabel || group.path.map(labelForKey).join(" / ");
+  elements.mappingParent.textContent = spec.parentLabel || group.path.map(labelForKey).join(" → ");
   elements.mappingDescription.hidden = false;
   elements.mappingTitle.textContent = spec.title;
   elements.mappingKeyLabel.textContent = spec.keyLabel || mappingKeyLabel(group.keyType);
@@ -5398,10 +5321,17 @@ function addMappingEntry(event) {
     elements.mappingDialog.close();
 
     if (guiSlot !== null) {
-      setGuiPreviewExpanded(false, { restoreFocus: false });
+      if (state.activeWorkspaceView === "gui-studio" && !state.guiPreviewExpanded) {
+        guiStudio.focusOption(path, { slot: guiSlot });
+        refreshAfterMutation(path, { reveal: false });
+      } else {
+        setGuiPreviewExpanded(false, { restoreFocus: false });
+        refreshAfterMutation(path, { reveal: true });
+      }
+    } else {
+      refreshAfterMutation(path, { reveal: !state.activeWorkspaceView });
     }
 
-    refreshAfterMutation(path, { reveal: true });
     announce(spec.announcements.added, false, "Setting added");
   } catch (error) {
     announce(error.message, true);
@@ -5496,8 +5426,10 @@ async function openPreview() {
 
   try {
     setBusy(true, "Preparing review…");
-    elements.previewName.textContent = state.workspace.name;
-    const changedSessions = state.workspace.files.filter(fileSessionHasChanges);
+    const workspace = state.workspace;
+    elements.previewName.textContent = workspace.name;
+    const changedSessions = workspace.files.filter(fileSessionHasChanges);
+    const snapshot = reviewWarningSnapshot(changedSessions);
     const previewSession = changedSessions.includes(state.session) ? state.session : changedSessions[0];
     elements.previewFile.replaceChildren(...changedSessions.map((session) =>
       selectOption(
@@ -5513,8 +5445,8 @@ async function openPreview() {
     }
 
     const changes = [
-      ...workspaceFileChanges(state.workspace).map((change) => ({ ...change, fileName: change.path })),
-      ...state.workspace.files.flatMap((session) =>
+      ...workspaceFileChanges(workspace).map((change) => ({ ...change, fileName: change.path })),
+      ...workspace.files.flatMap((session) =>
         describeChanges(session.document).map((change) => ({ ...change, fileName: session.fileName }))
       )
     ];
@@ -5529,7 +5461,7 @@ async function openPreview() {
           "editor-small-heading",
           change.kind === "File" || change.kind === "Schematic"
             ? change.path
-            : state.workspace.files.length > 1 ? `${change.fileName} → ${change.path}` : change.path
+            : workspace.files.length > 1 ? `${change.fileName} → ${change.path}` : change.path
         )
       );
       card.append(heading, reviewChangeSummary(change.summary));
@@ -5537,9 +5469,27 @@ async function openPreview() {
     }));
 
     const warnings = await collectWorkspaceWarnings(changedSessions);
+
+    if (state.workspace !== workspace) {
+      return;
+    }
+
+    const currentSnapshot = reviewWarningSnapshot(workspace.files.filter(fileSessionHasChanges));
+
+    if (!matchesReviewWarningSnapshot({ snapshot: currentSnapshot }, snapshot)) {
+      refreshReviewWarnings();
+      return;
+    }
+
+    reviewWarningSequence += 1;
+    reviewWarningCache = {
+      snapshot,
+      count: warnings.length
+    };
+    renderReviewWarningBadge(warnings.length);
     elements.previewWarningsPanel.hidden = warnings.length === 0;
     elements.previewWarnings.replaceChildren(...warnings.map((warning) =>
-      element("li", "", state.workspace.files.length > 1 ? `${warning.fileName}: ${warning.message}` : warning.message)
+      element("li", "", workspace.files.length > 1 ? `${warning.fileName}: ${warning.message}` : warning.message)
     ));
     elements.previewDialog.showModal();
   } catch (error) {
@@ -5578,39 +5528,172 @@ async function renderPreviewSource() {
   }
 }
 
-async function collectWorkspaceWarnings(sessions = state.workspace.files) {
-  const analyses = await Promise.all(sessions.map(async (session) => ({
-    session,
-    schema: session === state.session ? state.schema : await schemaForFile(session.fileName, session.document.index)
-  })));
-  const warnings = [];
+function cachedSessionSchema(session) {
+  const cached = sessionSchemas.get(session);
 
-  for (const { session, schema } of analyses) {
-    const sections = session === state.session
-      ? state.sections
-      : buildFormStructure(session.document.index, schema?.schema);
-    warnings.push(...session.document.warnings.map((message) => ({ fileName: session.fileName, message })));
-    warnings.push(...semanticWarnings({
+  if (cached?.fileName === session.fileName && cached.index === session.document.index) {
+    return { hit: true, schema: cached.schema };
+  }
+
+  return { hit: false, schema: null };
+}
+
+function sessionReviewWarnings(session, schema) {
+  const active = session === state.session;
+  const sections = active && schema?.id === state.schema?.id
+    ? state.sections
+    : buildFormStructure(session.document.index, schema?.schema);
+  const macroContext = active && state.messageMacros
+    ? state.messageMacros
+    : messageMacroContext(
+      state.workspace,
+      session,
+      state.defaultLanguageOptions,
+      state.defaultConfigOptions
+    );
+  const relationships = active && state.templatePresentation?.relationships
+    ? state.templatePresentation.relationships
+    : workspaceRelationships(state.workspace, session);
+
+  return [
+    ...session.document.warnings,
+    ...semanticWarnings({
       index: session.document.index,
       schemaId: schema?.id,
       sections
-    }).map((message) => ({ fileName: session.fileName, message })));
-    warnings.push(...undefinedMessageMacroWarnings(
-      session.document.index,
-      messageMacroContext(
-        state.workspace,
-        session,
-        state.defaultLanguageOptions,
-        state.defaultConfigOptions
-      )
-    ).map((message) => ({ fileName: session.fileName, message })));
-    warnings.push(...workspaceRelationships(state.workspace, session).warnings.map((message) => ({
+    }),
+    ...undefinedMessageMacroWarnings(session.document.index, macroContext),
+    ...relationships.warnings
+  ].map((message) => ({ fileName: session.fileName, message }));
+}
+
+async function collectWorkspaceWarnings(sessions = state.workspace.files) {
+  const analyses = await Promise.all(sessions.map(async (session) => {
+    const cached = cachedSessionSchema(session);
+
+    if (cached.hit) {
+      return { session, schema: cached.schema };
+    }
+
+    const { fileName } = session;
+    const { index } = session.document;
+    const schema = await schemaForFile(fileName, index);
+
+    if (session.fileName === fileName && session.document.index === index) {
+      sessionSchemas.set(session, { fileName, index, schema });
+    }
+
+    return { session, schema };
+  }));
+
+  return analyses.flatMap(({ session, schema }) => sessionReviewWarnings(session, schema));
+}
+
+function reviewWarningSnapshot(changedSessions) {
+  return {
+    workspace: state.workspace,
+    fileCount: state.workspace?.files.length ?? 0,
+    defaultLanguageOptions: state.defaultLanguageOptions,
+    defaultConfigOptions: state.defaultConfigOptions,
+    sessions: changedSessions.map((session) => ({
+      session,
       fileName: session.fileName,
-      message
-    })));
+      index: session.document.index
+    }))
+  };
+}
+
+function matchesReviewWarningSnapshot(cache, snapshot) {
+  if (!cache) {
+    return false;
   }
 
-  return warnings;
+  const previous = cache.snapshot;
+
+  return previous.workspace === snapshot.workspace
+    && previous.fileCount === snapshot.fileCount
+    && previous.defaultLanguageOptions === snapshot.defaultLanguageOptions
+    && previous.defaultConfigOptions === snapshot.defaultConfigOptions
+    && previous.sessions.length === snapshot.sessions.length
+    && previous.sessions.every((entry, position) => {
+      const next = snapshot.sessions[position];
+      return entry.session === next.session
+        && entry.fileName === next.fileName
+        && entry.index === next.index;
+    });
+}
+
+function renderReviewWarningBadge(count) {
+  const hasWarnings = count > 0;
+  const serverSave = Boolean(state.remoteSession) || state.workspace?.sourceKind === "example";
+  elements.reviewButton.classList.toggle("has-warnings", hasWarnings);
+  elements.reviewWarningBadge.hidden = !hasWarnings;
+  elements.reviewWarningCount.textContent = hasWarnings ? String(count) : "";
+  elements.reviewButton.setAttribute(
+    "aria-label",
+    hasWarnings ? `Review changes (${pluralize(count, "warning")})` : "Review changes"
+  );
+
+  if (hasWarnings) {
+    elements.reviewButton.title = `${pluralize(count, "warning")} to check before ${serverSave ? "saving" : "downloading"}`;
+  } else {
+    elements.reviewButton.removeAttribute("title");
+  }
+}
+
+function refreshReviewWarnings() {
+  const workspace = state.workspace;
+  const changedSessions = workspace ? workspace.files.filter(fileSessionHasChanges) : [];
+
+  if (!workspace || !changedSessions.length) {
+    reviewWarningSequence += 1;
+    reviewWarningCache = null;
+    renderReviewWarningBadge(0);
+    return;
+  }
+
+  const snapshot = reviewWarningSnapshot(changedSessions);
+
+  if (matchesReviewWarningSnapshot(reviewWarningCache, snapshot)) {
+    renderReviewWarningBadge(reviewWarningCache.count);
+    return;
+  }
+
+  const resolvedSchemas = changedSessions.map((session) => ({
+    session,
+    ...cachedSessionSchema(session)
+  }));
+
+  if (resolvedSchemas.every((entry) => entry.hit)) {
+    const warnings = resolvedSchemas.flatMap(({ session, schema }) => sessionReviewWarnings(session, schema));
+    reviewWarningSequence += 1;
+    reviewWarningCache = { snapshot, count: warnings.length };
+    renderReviewWarningBadge(warnings.length);
+    return;
+  }
+
+  const sequence = ++reviewWarningSequence;
+  collectWorkspaceWarnings(changedSessions).then((warnings) => {
+    if (sequence !== reviewWarningSequence || state.workspace !== workspace) {
+      return;
+    }
+
+    const currentSnapshot = reviewWarningSnapshot(workspace.files.filter(fileSessionHasChanges));
+
+    if (!matchesReviewWarningSnapshot({ snapshot: currentSnapshot }, snapshot)) {
+      return;
+    }
+
+    reviewWarningCache = { snapshot, count: warnings.length };
+    renderReviewWarningBadge(warnings.length);
+  }).catch(() => {
+    if (sequence !== reviewWarningSequence || state.workspace !== workspace) {
+      return;
+    }
+
+    reviewWarningCache = null;
+    renderReviewWarningBadge(0);
+  });
 }
 
 async function saveCurrentWorkspace() {
@@ -5767,6 +5850,7 @@ function renderStatus() {
   elements.workspace.inert = Boolean(remoteIssue?.locksEditor && remoteIssue.key !== "expired");
   elements.changeStatus.classList.toggle("has-changes", summary.changes > 0 && !remoteIssue);
   renderSaveAction();
+  refreshReviewWarnings();
   renderExpiredWorkspace();
 
   if (!remoteIssue?.locksEditor) {
@@ -5833,10 +5917,14 @@ function renderSessionExpiry({ warn = true } = {}) {
 function renderExpiredWorkspace() {
   const expired = remoteWorkspaceIssue()?.key === "expired";
   elements.sectionActions.inert = expired;
-  elements.guiPreview.inert = expired;
   elements.outpostPageActions.inert = expired;
+  elements.guiAuthoringBar.inert = expired;
+  elements.guiSoundHost.inert = expired;
   // Custom pickers can create new choices when a readonly input receives focus
   elements.form.inert = expired;
+  elements.guiSlotPane.querySelectorAll(".editor-gui-inspector").forEach((node) => {
+    node.inert = expired;
+  });
   sourceEditor?.setReadOnly(expired);
 
   [elements.addSchematic, elements.replaceSchematic, elements.removeSchematic].forEach((button) => {
@@ -5848,13 +5936,21 @@ function renderExpiredWorkspace() {
   }
 
   state.recoveryCodeDraft ??= sourceEditor?.draftForRecovery() ?? null;
-  elements.form.querySelectorAll("input, textarea, select, button").forEach((control) => {
+  [elements.form, ...elements.guiSlotPane.querySelectorAll(".editor-gui-inspector")].forEach(lockFormControls);
+}
+
+function lockFormControls(root) {
+  root?.querySelectorAll("input, textarea, select, button").forEach((control) => {
     if (control.matches("textarea, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color])")) {
       control.readOnly = true;
     } else {
       control.disabled = true;
     }
   });
+}
+
+function workspaceEditable() {
+  return Boolean(!remoteWorkspaceIssue()?.locksEditor && state.session?.document?.editable);
 }
 
 async function downloadRecoveryBackup() {
@@ -5950,16 +6046,20 @@ function handleRemoteSnapshot(remoteSession) {
   state.remoteIssueKey = issue.key;
 
   if (issue.locksEditor) {
-    document.querySelector("[data-editor-confirmation-dialog][open]")?.close();
-  }
-
-  if (issue.key === "expired") {
     for (const dialog of document.querySelectorAll("dialog[open]")) {
       dialog.close();
     }
+
     Dropdown.getInstance(elements.saveMenuToggle)?.hide();
     setEditorNavigationDrawerOpen(false, { restoreFocus: false });
     setGuiPreviewExpanded(false, { restoreFocus: false });
+
+    if (state.session) {
+      renderWorkspace();
+    }
+  }
+
+  if (issue.key === "expired") {
     elements.expiredDialog.showModal();
   } else {
     announce(issue.message, true, issue.title);

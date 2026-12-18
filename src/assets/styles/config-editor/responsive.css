@@ -253,9 +253,14 @@
     min-height: 0;
   }
 
-  .editor-rich-dialog-layout,
-  .editor-gui-preview-workspace.has-selected-slot {
+  .editor-rich-dialog-layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  [data-editor-sidebar-controls] [data-open-command-palette] {
+    width: 2.25rem;
+    min-width: 2.25rem;
+    padding: 0;
   }
 
   .editor-rich-dialog-primary {
@@ -480,14 +485,12 @@
     height: var(--kingdomsx-brand-size);
   }
 
-  .editor-header-icon-button {
-    width: 2.25rem;
-    min-width: 2.25rem;
-    padding: 0;
-  }
-
   .editor-header-action-button {
     min-height: 2.5rem;
+  }
+
+  .editor-review-button.has-warnings > i {
+    display: none;
   }
 
   .editor-tools {
@@ -544,6 +547,18 @@
 
   .editor-settings-reset {
     grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 360px) {
+  [data-editor-sidebar-controls] [data-open-editor-settings] {
+    width: 2.25rem;
+    min-width: 2.25rem;
+    padding: 0;
+  }
+
+  [data-editor-sidebar-controls] [data-open-editor-settings] span {
+    display: none;
   }
 }
 

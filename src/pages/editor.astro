@@ -128,7 +128,13 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
                 </button>
               </div>
 
-              <button class="editor-header-action-button editor-header-icon-button btn btn-site-secondary btn-site-sm d-inline-flex align-items-center justify-content-center gap-2 ms-auto" type="button" aria-label="Editor settings" aria-haspopup="dialog" data-open-editor-settings data-loaded-action hidden>
+              <button class="editor-header-action-button btn btn-site-secondary btn-site-sm d-inline-flex align-items-center justify-content-center gap-2 ms-auto" type="button" title="Global search (Ctrl+K)" aria-label="Global search" aria-haspopup="dialog" data-open-command-palette data-loaded-action hidden>
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                <span class="d-none d-xl-inline">Search</span>
+                <kbd class="editor-kbd fw-bold lh-sm d-none d-xl-inline-flex align-items-center justify-content-center">Ctrl+K</kbd>
+              </button>
+
+              <button class="editor-header-action-button btn btn-site-secondary btn-site-sm d-inline-flex align-items-center justify-content-center gap-2" type="button" aria-label="Editor settings" aria-haspopup="dialog" data-open-editor-settings data-loaded-action hidden>
                 <i class="fa-solid fa-gear" aria-hidden="true"></i>
                 <span class="d-none d-xl-inline">Settings</span>
               </button>
@@ -155,9 +161,13 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
           <div class="editor-header-actions ms-auto d-flex align-items-center justify-content-end gap-1 gap-sm-2 gap-lg-3" data-loaded-action hidden>
             <span class="editor-change-status d-none d-lg-inline" data-change-status>No changes yet</span>
             <span class="editor-control-hint text-nowrap d-none d-lg-inline" data-editor-session-time hidden></span>
-            <button class="editor-header-action-button btn btn-site-secondary btn-site-sm d-inline-flex align-items-center justify-content-center gap-1 gap-sm-2 fw-semibold px-2 px-sm-3" type="button" data-preview-yaml aria-label="Review changes">
-              <i class="fa-regular fa-file-code"></i>
+            <button class="editor-header-action-button editor-review-button btn btn-site-secondary btn-site-sm d-inline-flex align-items-center justify-content-center gap-1 gap-sm-2 fw-semibold text-nowrap px-2 px-sm-3" type="button" data-preview-yaml aria-label="Review changes">
+              <i class="fa-regular fa-file-code" aria-hidden="true"></i>
               <span>Review<span class="d-none d-sm-inline"> changes</span></span>
+              <span class="editor-pill editor-review-warning-badge lh-1 fw-bold text-nowrap d-inline-flex align-items-center justify-content-center gap-1 flex-shrink-0" data-preview-warning-badge aria-hidden="true" hidden>
+                <i class="fa-solid fa-exclamation"></i>
+                <span data-preview-warning-count></span>
+              </span>
             </button>
             <div class="dropdown flex-shrink-0" data-editor-save-actions>
               <button class="editor-header-action-button btn btn-site btn-site-primary btn-site-sm d-inline-flex align-items-center justify-content-center gap-1 gap-sm-2 fw-semibold w-auto flex-shrink-0 text-nowrap px-2 px-sm-3" type="button" data-save-workspace data-editor-primary-action aria-label="Download file">
@@ -268,6 +278,11 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
               </div>
             </div>
 
+            <section class="editor-views-panel flex-shrink-0 mt-0 mt-sm-3" data-editor-views-panel hidden>
+              <div class="editor-eyebrow px-1 mb-2">Workspace</div>
+              <nav class="editor-sections d-grid gap-1" data-editor-views aria-label="Workspace views"></nav>
+            </section>
+
             <section class="editor-sections-panel min-w-0 min-h-0 flex-grow-1 d-flex flex-column overflow-hidden mt-0 mt-sm-3">
               <div class="editor-eyebrow px-1 mb-2" data-sections-heading>Sections</div>
               <nav class="editor-sections d-grid gap-1 min-w-0 min-h-0" data-editor-sections aria-label="Config sections"></nav>
@@ -364,70 +379,171 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
           </div>
 
           <div class="flex-shrink-0">
-            <section class="editor-gui-preview editor-preview-surface surface-panel rounded-3 mx-3 mx-lg-auto my-3 my-lg-4 p-3 p-lg-4" id="editor-gui-inventory-preview" data-gui-preview hidden>
-              <div class="d-flex flex-column flex-lg-row align-items-lg-start justify-content-between gap-3">
-                <div>
-                  <span class="editor-eyebrow">Inventory preview</span>
-                  <p class="editor-gui-preview-help editor-preview-copy mb-0 mt-1" data-gui-preview-help>Select a slot to configure its button. Drag a button with one fixed position to an empty slot.</p>
-                </div>
-                <div class="d-flex flex-column align-items-lg-end gap-2">
-                  <div class="d-flex align-items-center justify-content-end gap-2">
-                    <div class="editor-gui-preview-meta editor-preview-copy d-flex flex-wrap justify-content-lg-end gap-2" data-gui-preview-meta></div>
-                    <button class="editor-icon-button editor-interactive-surface editor-gui-preview-close" type="button" title="Close expanded inventory preview" aria-label="Close expanded inventory preview" data-close-gui-preview>
-                      <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-                    </button>
-                  </div>
-                  <div class="editor-outpost-pages d-flex flex-wrap justify-content-lg-end gap-2" data-outpost-page-actions hidden>
-                    <button class="btn btn-sm btn-site-secondary d-inline-flex align-items-center gap-2" type="button" data-add-outpost-page>
-                      <i class="fa-solid fa-plus" aria-hidden="true"></i>
-                      Add page
-                    </button>
-                    <button class="btn btn-sm btn-site-danger d-inline-flex align-items-center gap-2" type="button" data-delete-outpost-page>
-                      <i class="fa-solid fa-trash" aria-hidden="true"></i>
-                      Delete this page
-                    </button>
-                  </div>
-                </div>
-              </div>
-              <div class="editor-gui-preview-notice editor-preview-copy editor-preview-notice mt-3" data-gui-preview-notice hidden></div>
-              <div class="editor-gui-preview-workspace mt-3" data-gui-preview-workspace>
-                <div class="editor-inventory mx-auto" data-gui-preview-grid></div>
-                <aside class="editor-gui-slot-pane surface-panel rounded-3 p-3" tabindex="-1" aria-live="polite" data-gui-slot-pane hidden></aside>
-              </div>
-              <div class="editor-gui-preview-unplaced editor-compact-actions mt-3" data-gui-preview-unplaced hidden>
-                <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2">
-                  <span class="editor-subfield-label fw-bold">Other and unplaced buttons</span>
-                  <div class="d-flex flex-column flex-sm-row align-items-sm-center gap-2">
-                    <input class="form-control editor-input editor-gui-preview-search" type="search" autocomplete="off" placeholder="Filter buttons" aria-label="Filter other and unplaced buttons" data-gui-preview-unplaced-search />
-                    <button
-                      class="btn btn-sm btn-site-secondary editor-chip-button d-inline-flex align-items-center justify-content-center gap-2 flex-shrink-0"
-                      type="button"
-                      aria-controls="editor-gui-unplaced-buttons"
-                      aria-expanded="true"
-                      data-gui-preview-unplaced-toggle
-                    >
-                      <i class="fa-solid fa-chevron-up" aria-hidden="true" data-gui-preview-unplaced-toggle-icon></i>
-                      <span data-gui-preview-unplaced-toggle-label>Collapse</span>
-                    </button>
-                  </div>
-                </div>
-                <div class="editor-gui-preview-unplaced-list d-grid gap-2 mt-2" id="editor-gui-unplaced-buttons" data-gui-preview-unplaced-list></div>
-              </div>
-              <div class="editor-gui-conditions mt-3" data-gui-preview-states hidden>
-                <div class="d-flex align-items-center justify-content-between gap-3">
-                  <span class="editor-subfield-label fw-bold">Conditional appearances</span>
-                  <button
-                    class="btn btn-sm btn-site-secondary editor-chip-button d-inline-flex align-items-center gap-2"
-                    type="button"
-                    aria-controls="editor-gui-conditional-appearances"
-                    aria-expanded="true"
-                    data-gui-preview-states-toggle
-                  >
-                    <i class="fa-solid fa-chevron-up" aria-hidden="true" data-gui-preview-states-toggle-icon></i>
-                    <span data-gui-preview-states-toggle-label>Collapse all</span>
+            <section class="editor-gui-preview editor-gui-studio editor-preview-surface surface-panel rounded-3 mx-3 mx-lg-4 my-3 p-3 p-lg-4" id="editor-gui-inventory-preview" data-gui-preview data-gui-studio hidden>
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <span class="editor-eyebrow">GUI Studio</span>
+                <div class="d-flex align-items-center justify-content-end gap-2">
+                  <div class="editor-gui-preview-meta editor-preview-copy d-flex flex-wrap justify-content-lg-end gap-2" data-gui-preview-meta></div>
+                  <button class="editor-icon-button editor-interactive-surface editor-gui-preview-close" type="button" title="Close expanded inventory preview" aria-label="Close expanded inventory preview" data-close-gui-preview>
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
                   </button>
                 </div>
-                <div class="d-grid gap-2 mt-2" id="editor-gui-conditional-appearances" data-gui-preview-states-list></div>
+              </div>
+              <div class="d-flex align-items-center gap-2 mt-1">
+                <h1 class="editor-preview-title lh-sm mb-0 min-w-0 text-break" tabindex="-1" data-gui-studio-title>Inventory menu</h1>
+                <button class="btn btn-sm btn-site-secondary d-inline-flex align-items-center gap-1 flex-shrink-0" type="button" data-gui-edit-title>
+                  <i class="fa-solid fa-pen" aria-hidden="true"></i>
+                  <span>Edit title</span>
+                </button>
+              </div>
+              <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+                <div class="form-floating editor-floating editor-gui-bar-field">
+                  <input class="form-control editor-input" type="text" id="editor-gui-type" placeholder="Type" aria-label="Inventory type" data-gui-type-select />
+                  <label for="editor-gui-type">Type</label>
+                </div>
+                <div class="form-floating editor-floating editor-gui-bar-field" data-gui-rows-control>
+                  <input class="form-control editor-input" type="text" id="editor-gui-rows" placeholder="Rows" aria-label="Inventory rows" data-gui-rows-select />
+                  <label for="editor-gui-rows">Rows</label>
+                </div>
+                <button class="btn btn-sm btn-site-secondary d-inline-flex align-items-center gap-2" type="button" data-gui-open-sound>
+                  <i class="fa-solid fa-volume-high" aria-hidden="true"></i>
+                  <span>Edit sound</span>
+                </button>
+                <button class="btn btn-sm btn-site-secondary d-inline-flex align-items-center gap-2" type="button" data-gui-menu-settings>
+                  <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+                  <span>Menu settings</span>
+                </button>
+              </div>
+              <div class="editor-gui-sound-host mt-2" data-gui-sound-host hidden></div>
+              <div class="editor-outpost-pages mt-2 d-flex flex-wrap justify-content-lg-end gap-2" data-outpost-page-actions hidden>
+                <button class="btn btn-sm btn-site-secondary d-inline-flex align-items-center gap-2" type="button" data-add-outpost-page>
+                  <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                  Add page
+                </button>
+                <button class="btn btn-sm btn-site-danger d-inline-flex align-items-center gap-2" type="button" data-delete-outpost-page>
+                  <i class="fa-solid fa-trash" aria-hidden="true"></i>
+                  Delete this page
+                </button>
+              </div>
+              <div class="editor-gui-preview-notice editor-preview-copy editor-preview-notice mt-3" data-gui-preview-notice hidden></div>
+
+              <div class="d-flex flex-wrap align-items-center gap-2 mt-3" data-gui-authoring-bar>
+                <div class="editor-segmented-switch position-relative" data-gui-tool-switch data-editor-mode-current="select" role="group" aria-label="Studio tool">
+                  <span class="editor-segmented-switch-thumb position-absolute" aria-hidden="true"></span>
+                  <button class="editor-segmented-switch-button position-relative d-inline-flex align-items-center justify-content-center gap-2 is-active" type="button" data-gui-tool="select" aria-pressed="true">
+                    <i class="fa-solid fa-arrow-pointer" aria-hidden="true"></i>
+                    <span>Select</span>
+                  </button>
+                  <button class="editor-segmented-switch-button position-relative d-inline-flex align-items-center justify-content-center gap-2" type="button" data-gui-tool="paint" aria-pressed="false">
+                    <i class="fa-solid fa-paintbrush" aria-hidden="true"></i>
+                    <span>Paint filler</span>
+                  </button>
+                </div>
+                <div class="editor-gui-brush-host min-w-0 mw-100" data-gui-brush-host hidden></div>
+                <div class="d-inline-flex flex-wrap align-items-center gap-2 ms-sm-auto">
+                  <button class="btn btn-sm btn-site-secondary d-inline-flex align-items-center gap-2" type="button" data-gui-fill-border hidden>
+                    <i class="fa-solid fa-border-all" aria-hidden="true"></i>
+                    <span>Fill border</span>
+                  </button>
+                  <button class="btn btn-sm btn-site-secondary d-inline-flex align-items-center gap-2" type="button" data-gui-fill-empty hidden>
+                    <i class="fa-solid fa-fill-drip" aria-hidden="true"></i>
+                    <span>Fill empty</span>
+                  </button>
+                  <button class="btn btn-sm btn-site-primary fw-bold d-inline-flex align-items-center gap-2" type="button" data-gui-paint-apply hidden>
+                    <i class="fa-solid fa-check" aria-hidden="true"></i>
+                    <span data-gui-paint-count>Apply 0 slots</span>
+                  </button>
+                  <button class="btn btn-sm btn-site-secondary" type="button" data-gui-paint-cancel hidden>Cancel</button>
+                </div>
+              </div>
+
+              <div class="editor-gui-edit-slots-bar rounded-3 p-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3" data-gui-edit-slots-bar hidden>
+                <span class="editor-preview-copy fw-semibold" data-gui-edit-slots-label aria-live="polite"></span>
+                <div class="d-inline-flex align-items-center gap-2 ms-auto">
+                  <button class="btn btn-sm btn-site-secondary" type="button" data-gui-edit-slots-cancel>Cancel</button>
+                  <button class="btn btn-sm btn-site-primary fw-bold" type="button" data-gui-edit-slots-done>Done</button>
+                </div>
+              </div>
+
+              <div class="editor-gui-studio-body d-grid align-items-start gap-3 mt-3" data-gui-preview-workspace>
+                <div class="editor-gui-studio-canvas d-grid gap-3 min-w-0 align-content-start">
+                  <div class="editor-inventory mx-auto" data-gui-preview-grid></div>
+                  <div class="editor-gui-preview-unplaced editor-compact-actions" data-gui-preview-unplaced hidden>
+                    <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2">
+                      <span class="editor-subfield-label fw-bold">Other and unplaced buttons</span>
+                      <div class="d-flex flex-column flex-sm-row align-items-sm-center gap-2">
+                        <input class="form-control editor-input editor-gui-preview-search" type="search" autocomplete="off" placeholder="Filter buttons" aria-label="Filter other and unplaced buttons" data-gui-preview-unplaced-search />
+                        <button
+                          class="btn btn-sm btn-site-secondary editor-chip-button d-inline-flex align-items-center justify-content-center gap-2 flex-shrink-0"
+                          type="button"
+                          aria-controls="editor-gui-unplaced-buttons"
+                          aria-expanded="true"
+                          data-gui-preview-unplaced-toggle
+                        >
+                          <i class="fa-solid fa-chevron-up" aria-hidden="true" data-gui-preview-unplaced-toggle-icon></i>
+                          <span data-gui-preview-unplaced-toggle-label>Collapse</span>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="editor-gui-preview-unplaced-list d-grid gap-2 mt-2" id="editor-gui-unplaced-buttons" data-gui-preview-unplaced-list></div>
+                  </div>
+                </div>
+                <aside class="editor-gui-slot-pane surface-panel rounded-3 p-3" tabindex="-1" aria-live="polite" data-gui-slot-pane hidden></aside>
+              </div>
+            </section>
+
+            <section class="editor-preview-surface w-auto surface-panel rounded-3 mx-3 mx-lg-4 my-3 p-3 p-lg-4" data-ranks-matrix hidden>
+              <div class="d-flex flex-wrap align-items-start justify-content-between gap-3">
+                <div class="min-w-0">
+                  <span class="editor-eyebrow">Ranks workspace</span>
+                  <h1 class="editor-preview-title lh-sm mb-0 mt-1 text-truncate" tabindex="-1" data-ranks-title>Permissions Matrix</h1>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                  <div class="editor-segmented-switch position-relative" data-ranks-scopes role="group" aria-label="Rank family"></div>
+                  <button class="btn btn-site btn-site-primary btn-site-sm fw-bold d-inline-flex align-items-center gap-2" type="button" data-ranks-add>
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                    <span>Add rank</span>
+                  </button>
+                  <button class="btn btn-site-secondary btn-site-sm d-inline-flex align-items-center gap-2" type="button" data-ranks-back-settings>
+                    <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+                    <span>Open rank settings</span>
+                  </button>
+                </div>
+              </div>
+              <span class="editor-eyebrow d-block mt-3" id="editor-ranks-priority">Priority order (highest first)</span>
+              <ol class="list-unstyled d-flex flex-column gap-2 mt-2 mb-3" aria-labelledby="editor-ranks-priority" data-ranks-priority-list></ol>
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <input class="form-control form-control-sm editor-input editor-ranks-filter" type="search" autocomplete="off" placeholder="Filter permissions" aria-label="Filter permissions" data-ranks-filter />
+                <span class="editor-control-hint" data-ranks-count></span>
+              </div>
+              <div class="editor-ranks-stack position-relative mt-3">
+                <div class="editor-ranks-table-wrap table-responsive">
+                  <table class="table table-sm editor-ranks-table align-middle mb-0" data-ranks-table></table>
+                </div>
+                <div class="editor-ranks-context position-absolute z-3 pe-none" aria-hidden="true" data-ranks-context></div>
+              </div>
+            </section>
+
+            <section class="editor-preview-surface surface-panel rounded-3 mx-3 mx-lg-4 my-3 p-3 p-lg-4" data-building-scaling hidden>
+              <div class="d-flex flex-column flex-lg-row align-items-lg-start justify-content-between gap-3">
+                <div class="min-w-0">
+                  <span class="editor-eyebrow" data-scaling-eyebrow>Building level progression</span>
+                  <h1 class="editor-preview-title lh-sm mb-0 mt-1 text-truncate" tabindex="-1" data-scaling-title>Level Scaling</h1>
+                </div>
+                <div class="d-flex flex-wrap align-items-center justify-content-lg-end gap-2 flex-shrink-0">
+                  <div class="d-flex flex-wrap align-items-center gap-2" data-scaling-meta></div>
+                  <button class="btn btn-sm btn-site-secondary d-inline-flex align-items-center gap-2" type="button" data-scaling-view-schematic hidden>
+                    <i class="fa-solid fa-cube" aria-hidden="true"></i>
+                    <span>View schematic</span>
+                  </button>
+                  <button class="btn btn-sm btn-site-secondary d-inline-flex align-items-center gap-2" type="button" data-scaling-back-settings>
+                    <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+                    <span>Open settings</span>
+                  </button>
+                </div>
+              </div>
+              <div class="editor-scaling-table-wrap table-responsive mt-3">
+                <table class="table table-hover text-center editor-scaling-table align-middle mb-0" data-scaling-table></table>
               </div>
             </section>
 
@@ -439,15 +555,19 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
                     <span class="editor-pill fw-bold text-nowrap d-inline-flex align-items-center" data-schematic-preview-addon>EngineHub addon</span>
                   </div>
                   <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
-                    <h2 class="editor-schematic-preview-title mb-0" data-schematic-preview-title>Schematic</h2>
-                    <span class="editor-pill fw-bold text-nowrap editor-schematic-preview-source d-inline-flex align-items-center" data-schematic-preview-source>Default design</span>
+                    <h1 class="editor-schematic-preview-title mb-0" tabindex="-1" data-schematic-preview-title>Schematic</h1>
+                    <span class="editor-pill fw-bold text-nowrap editor-schematic-preview-source d-inline-flex align-items-center" data-schematic-preview-source>From your files</span>
                   </div>
-                  <p class="editor-schematic-preview-help editor-preview-copy mb-0 mt-1" data-schematic-preview-help>Loading the Minecraft model…</p>
+                  <p class="editor-schematic-preview-help editor-preview-copy mb-0 mt-1" data-schematic-preview-help>Loading the preview…</p>
                 </div>
                 <div class="d-flex flex-column align-items-lg-end gap-2">
                   <div class="editor-schematic-preview-meta editor-preview-copy d-flex flex-wrap justify-content-lg-end gap-2" data-schematic-preview-meta></div>
                   <div class="d-flex flex-wrap justify-content-lg-end gap-2" role="group" aria-label="Building level" data-schematic-preview-levels></div>
                   <div class="d-flex flex-wrap justify-content-lg-end gap-2">
+                    <button class="btn btn-sm btn-site-secondary d-inline-flex align-items-center gap-2" type="button" data-open-building-scaling hidden>
+                      <i class="fa-solid fa-table" aria-hidden="true"></i>
+                      <span>Level scaling</span>
+                    </button>
                     <button class="btn btn-sm btn-site-secondary d-inline-flex align-items-center gap-2" type="button" title="Add a numbered schematic that starts at another building level" data-add-schematic hidden>
                       <i class="fa-solid fa-plus" aria-hidden="true"></i>
                       Add level schematic
@@ -532,6 +652,45 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
     <form class="editor-dialog-footer site-modal-footer d-flex justify-content-end" method="dialog">
       <button class="btn btn-site btn-site-primary btn-site-sm fw-bold" type="submit" value="acknowledged" autofocus><i class="fa-solid fa-check me-2" aria-hidden="true"></i>I understand, continue</button>
     </form>
+  </dialog>
+
+  <dialog class="editor-dialog editor-dialog--scrollable editor-palette-dialog surface-panel site-modal-surface p-0" aria-labelledby="editor-palette-title" data-command-palette-dialog>
+    <div class="editor-palette-shell d-grid min-w-0 min-h-0">
+      <div class="editor-dialog-header site-modal-header d-grid gap-2">
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          <h2 class="mb-0" id="editor-palette-title">Search</h2>
+          <button class="editor-icon-button editor-interactive-surface site-modal-close d-inline-grid flex-shrink-0" type="button" data-close-command-palette aria-label="Close search">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <input
+            class="form-control editor-input"
+            type="search"
+            autocomplete="off"
+            placeholder="Search settings, descriptions, paths, and files…"
+            aria-label="Search"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded="false"
+            aria-controls="editor-palette-results"
+            data-command-palette-input
+          />
+          <kbd class="editor-kbd fw-bold lh-sm d-none d-sm-inline-flex align-items-center justify-content-center flex-shrink-0">Esc</kbd>
+        </div>
+        <p class="editor-control-hint mb-0" data-command-palette-status hidden></p>
+      </div>
+      <div class="editor-palette-body site-modal-body overflow-auto" data-command-palette-body hidden>
+        <div class="d-flex align-items-center justify-content-between gap-2 mb-2" data-command-palette-recent hidden>
+          <h3 class="small fw-semibold mb-0 d-flex align-items-center gap-2">
+            <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>Recently opened
+          </h3>
+          <button type="button" class="btn btn-link btn-sm py-1 px-0 editor-palette-clear text-decoration-none" data-clear-command-palette-recent>Clear history</button>
+        </div>
+        <div id="editor-palette-results" class="editor-palette-results d-grid gap-2" role="listbox" aria-label="Search results" data-command-palette-results></div>
+      </div>
+      <p class="editor-control-hint text-center px-3 py-4 mb-0" data-command-palette-empty hidden>No matching files, sections, or settings found.</p>
+    </div>
   </dialog>
 
   <dialog class="editor-dialog editor-settings-dialog surface-panel site-modal-surface p-0" aria-labelledby="editor-settings-title" data-editor-settings-dialog>

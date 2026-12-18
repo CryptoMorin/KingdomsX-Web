@@ -496,3 +496,48 @@ test("remote toolbar keeps full save and backup labels and hides the caret after
     }
   }
 });
+
+test("expired remote session locks GUI Studio edits while preserving read-only inspection", async ({ context, page }) => {
+  const now = Date.UTC(2026, 9, 4, 12);
+  await page.clock.setFixedTime(now);
+  const guiSource = [
+    "title: Remote Studio",
+    "rows: 3",
+    "options:",
+    "  beacon:",
+    "    name: Beacon",
+    "    material: BEACON",
+    "    slot: 4",
+    "    glow: true",
+    "    ready:",
+    "      condition: ready",
+    "      name: Ready",
+    ""
+  ].join("\n");
+  const { expiresAt, link } = await mockRemoteWorkspace(context, {
+    now,
+    files: { "guis/remote.yml": guiSource }
+  });
+
+  await page.goto(link);
+  await acknowledgeExperimentalEditor(page);
+  await expect(page.locator("[data-gui-studio]")).toBeVisible();
+
+  await page.locator('[data-slot="4"]').click();
+  const slotPane = page.locator("[data-gui-slot-pane]");
+  await slotPane.locator(".editor-gui-inspector .editor-switch").first().click();
+
+  await page.clock.setFixedTime(expiresAt);
+  await page.locator("[data-editor-session-expired-dialog]").getByRole("button", { name: "Keep browsing" }).click();
+
+  await expect(slotPane.locator(".editor-gui-inspector input").first()).toBeDisabled();
+  await expect(page.locator('[data-gui-tool="paint"]')).toBeDisabled();
+
+  await slotPane.getByRole("tab", { name: /^Conditional appearances/ }).click();
+  await expect(slotPane).toContainText("Ready");
+  await expect(slotPane.locator(".editor-gui-inspector input, .editor-gui-inspector textarea, .editor-gui-inspector button").first()).toBeDisabled();
+
+  await slotPane.getByRole("tab", { name: /^Placement/ }).click();
+  await expect(slotPane).toContainText("slot");
+  await expect(slotPane.locator(".editor-gui-inspector input").first()).toHaveValue("4");
+});

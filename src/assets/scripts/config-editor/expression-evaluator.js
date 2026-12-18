@@ -70,7 +70,13 @@ export function evaluateExpressionWithSteps(source, variables = {}) {
 
     return { value, resultType: current.duration ? "duration" : "number", problem: "", steps };
   } catch (error) {
-    return { value: null, resultType: null, problem: error.message, steps: [] };
+    return {
+      value: null,
+      resultType: null,
+      problem: error.message,
+      ...(error.missingVariable ? { missingVariable: true } : {}),
+      steps: []
+    };
   }
 }
 
@@ -270,7 +276,9 @@ function substituteValues(node, variables) {
     const value = Number(variables[node.name]);
 
     if (!Number.isFinite(value)) {
-      throw new Error(`Enter a sample value for ${node.name}.`);
+      const error = new Error(`Enter a sample value for ${node.name}.`);
+      error.missingVariable = true;
+      throw error;
     }
 
     return numberNode(value, node.grouped, node.duration);
@@ -502,6 +510,14 @@ function precedence(node) {
   }
 
   return 5;
+}
+
+export function formatExpressionResult(value, resultType) {
+  if (resultType === "duration") {
+    return formatDurationResult(value);
+  }
+
+  return formatNumber(value);
 }
 
 function formatNumber(value) {

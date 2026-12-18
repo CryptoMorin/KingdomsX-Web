@@ -7,9 +7,9 @@ const BUILDING_SCHEMAS = new Map([
   ["Structures/structure", "structures"],
   ["Turrets/turret", "turrets"]
 ]);
-const SCHEMATIC_FILE = /\.(?:schematic|schem)$/i;
 
-let bundledCatalogPromise;
+export const DEFAULT_BUILDING_LEVELS = 3;
+export const BUILDING_LEVEL_PREVIEW_LIMIT = 15;
 
 export async function schematicSelectionForBuilding(workspace, fileName, schemaId) {
   if (!schematicPreviewsEnabled(workspace)) {
@@ -22,22 +22,9 @@ export async function schematicSelectionForBuilding(workspace, fileName, schemaI
     return { resources: [], source: null };
   }
 
-  const workspaceFiles = workspaceSupportFiles(workspace);
-  const fromWorkspace = matchingSchematics(workspaceFiles, building.family, building.id, "workspace");
-
-  if (fromWorkspace.length) {
-    return { resources: fromWorkspace, source: "workspace" };
-  }
-
-  if (workspaceContainsSchematics(workspaceFiles)) {
-    return { resources: [], source: "workspace" };
-  }
-
-  const bundled = await bundledSchematics();
-
   return {
-    resources: matchingSchematics(bundled, building.family, building.id, "bundled"),
-    source: "bundled"
+    resources: matchingSchematics(workspaceSupportFiles(workspace), building.family, building.id, "workspace"),
+    source: "workspace"
   };
 }
 
@@ -103,11 +90,16 @@ export function schematicLevelRanges(resources, maxLevel) {
   });
 }
 
-export function schematicLevelPreviews(resources, maxLevel) {
+export function schematicLevelPreviews(resources, maxLevel, { limit = null } = {}) {
+  const cappedLimit = Number.isSafeInteger(limit) && limit >= 1 ? limit : null;
+
   return schematicLevelRanges(resources, maxLevel).flatMap((resource) => {
     const sourceLevel = resource.level;
+    const endLevel = cappedLimit
+      ? Math.min(resource.endLevel, Math.max(sourceLevel, cappedLimit))
+      : resource.endLevel;
 
-    return Array.from({ length: resource.endLevel - sourceLevel + 1 }, (_, offset) => {
+    return Array.from({ length: endLevel - sourceLevel + 1 }, (_, offset) => {
       const level = sourceLevel + offset;
 
       return {
@@ -143,23 +135,6 @@ function matchingSchematics(files, family, building, origin) {
   }).sort((left, right) => left.level - right.level);
 }
 
-function workspaceContainsSchematics(files) {
-  return files.some((file) => SCHEMATIC_FILE.test(file.path) && /(?:^|\/)schematics\//i.test(normalizedPath(file.path)));
-}
-
-function bundledSchematics() {
-  if (!bundledCatalogPromise) {
-    bundledCatalogPromise = import("../../../data/config-editor/addons/schematics.json").then(({ default: catalog }) =>
-      catalog.schematics.map((entry) => ({
-        resourceName: entry.resourceName,
-        bytes: decodeBase64(entry.data)
-      }))
-    );
-  }
-
-  return bundledCatalogPromise;
-}
-
 function buildingDetails(fileName, schemaId) {
   const family = BUILDING_SCHEMAS.get(schemaId);
 
@@ -184,10 +159,4 @@ function buildingDetails(fileName, schemaId) {
 
 function normalizedPath(value) {
   return String(value ?? "").replaceAll("\\", "/");
-}
-
-function decodeBase64(value) {
-  const binary = globalThis.atob(value);
-
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }

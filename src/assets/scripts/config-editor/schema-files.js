@@ -35,6 +35,13 @@ export function inferSchemaDescriptor(registry, schemas, fileName, index, profil
   }
 
   const direct = schemaDescriptorForFile(registry, fileName);
+  // Both building schemas share most keys
+  // The folder distinguishes custom structures from turrets and mines without an import or default profile
+  if (["Structures/structure", "Turrets/turret"].includes(direct?.id)
+    && !index.byPath.has("options") && (index.byPath.has("building") || index.byPath.has("type"))) {
+    return direct;
+  }
+
   const candidateIds = new Set([
     direct?.id,
     ...registry.files.map(({ schemaId }) => schemaId)

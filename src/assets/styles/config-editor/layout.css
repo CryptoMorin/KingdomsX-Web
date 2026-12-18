@@ -102,6 +102,29 @@ html[data-editor-session-pending] [data-editor-session-loading] {
   color: var(--amber);
 }
 
+.editor-review-button.has-warnings {
+  --bs-btn-color: var(--warning-text);
+  --bs-btn-border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  --bs-btn-bg: color-mix(in srgb, var(--warning) 10%, var(--kingdomsx-surface));
+  --bs-btn-hover-border-color: var(--warning);
+  --bs-btn-hover-bg: color-mix(in srgb, var(--warning) 16%, var(--kingdomsx-surface));
+  --bs-btn-active-bg: color-mix(in srgb, var(--warning) 20%, var(--kingdomsx-surface));
+  --bs-btn-active-border-color: var(--orange);
+}
+
+.editor-review-warning-badge {
+  min-width: 1.35rem;
+  padding: 0.14rem 0.38rem;
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  background: color-mix(in srgb, var(--warning) 18%, transparent);
+  color: var(--warning);
+  font-size: 0.68rem;
+}
+
+.editor-review-warning-badge i {
+  font-size: 0.6rem;
+}
+
 .editor-segmented-switch {
   --editor-segment-index: 0;
   display: inline-grid;
@@ -693,4 +716,9 @@ html[data-editor-session-pending] [data-editor-session-loading] {
 .editor-form {
   width: min(78rem, 100%);
   grid-template-columns: minmax(0, 1fr);
+}
+
+.editor-views-panel {
+  padding-bottom: 0.75rem;
+  border-bottom: 0.0625rem solid var(--editor-panel-border);
 }

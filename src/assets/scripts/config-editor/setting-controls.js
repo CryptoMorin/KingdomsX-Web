@@ -9,7 +9,6 @@ import {
 import { labelForKey, optionHelp, optionFamilyHelp } from "./schema-options.js";
 import { DURATION_UNITS, formatDuration, parseDurationLiteral } from "./value-controls.js";
 import {
-  expressionProblem,
   formatAnchoredValue,
   formatBlockScalar,
   formatFunctionCall,
@@ -53,7 +52,7 @@ import { createMappingKeyControl, mappingValueLabelForKey } from "./mapping-key-
 import { optionPathMarker } from "./yaml-path.js";
 import { formatLoreText, loreText } from "./lore-value.js";
 import { colorValuePreviewElement, messageInsertToolbar, messagePreviewElement, readableCondition } from "./message-preview.js";
-import { conditionCalculator, expressionAssist, expressionCalculator } from "./expression-assist.js";
+import { openExpressionEditorDialog, validateExpressionInput } from "./expression-assist.js";
 import { materialIconElement, updateMaterialIcon } from "./material-icon.js";
 import {
   loadMinecraftSounds,
@@ -296,7 +295,7 @@ export function renderOptionField({
 
   const undo = iconButton("Undo this change", "fa-solid fa-rotate-left", "editor-icon-button editor-interactive-surface d-inline-grid");
   undo.classList.toggle("invisible", !changed);
-  undo.disabled = !changed;
+  undo.disabled = !changed || !editable;
   if (changed) {
     undo.removeAttribute("aria-hidden");
   } else {
@@ -1093,45 +1092,14 @@ function expressionControl(type, entry, literal, onChange) {
     preview
   );
   trigger.addEventListener("click", () => {
-    const content = element("div", "editor-rich-dialog-layout d-grid gap-3");
-    const editor = element("div", "editor-rich-dialog-primary d-grid gap-2 min-w-0");
-    const input = element("textarea", "form-control editor-input editor-input--expression");
-    input.rows = 4;
-    input.value = source;
-    input.spellcheck = false;
-    input.setAttribute("aria-label", isCondition ? "Condition" : "Formula");
-    input.placeholder = isCondition
-      ? "Example: kingdoms_members >= 5 && !pacifist"
-      : "Example: base + (lvl * 10)";
-    const hint = element("small", "editor-control-hint");
-    const validate = () => validateExpression(input, hint, type.language);
-    input.addEventListener("input", validate);
-    editor.append(input, hint);
-    const tools = element("aside", "editor-rich-dialog-tools d-grid align-content-start gap-3 min-w-0");
-    tools.append(expressionAssist(input, type.language, validate, entry.defaultSource));
-    if (type.language === "math") {
-      tools.append(expressionCalculator(input));
-    }
-
-    if (type.language === "condition") {
-      tools.append(conditionCalculator(input));
-    }
-
-    content.append(editor, tools);
-    validate();
-
-    openRichValueDialog({
+    openExpressionEditorDialog({
+      language: type.language,
       eyebrow: isCondition ? "Condition" : "Formula",
       title: `Edit ${labelForKey(entry.key)}`,
-      content,
-      initialFocus: input,
-      onSave: () => {
-        if (!validate()) {
-          input.reportValidity();
-          return false;
-        }
-
-        onChange(entry.path, formatStringLiteral(input.value, entry.source), { literal: false });
+      value: source,
+      defaultSource: entry.defaultSource,
+      onSave: (nextValue) => {
+        onChange(entry.path, formatStringLiteral(nextValue, entry.source), { literal: false });
         return true;
       }
     });
@@ -1150,35 +1118,31 @@ function expressionPreviewText(type, source) {
 }
 
 function suggestionControl(type, entry, literal, onChange) {
+  const { root, input } = suggestionInput(type, entry.key, String(literal.value));
+  input.addEventListener("change", () => onChange(entry.path, formatStringLiteral(input.value, entry.source), { literal: false }));
+  return root;
+}
+
+export function suggestionInput(type, key, value = "") {
   const input = element("input", "form-control editor-input");
-  const registry = registryForType(type, entry.key);
+  const registry = registryForType(type, key);
   input.type = "text";
-  input.value = String(literal.value);
+  input.value = value;
   const inputControl = registry ? attachRegistry(input, registry) : input;
   input.placeholder = registry ? `Search ${registry.typeName} values` : type.typeName;
 
-  let icon = null;
-
-  if (registry?.id === "material") {
-    icon = materialIconElement(input.value, {
-      className: "editor-material-control-icon flex-shrink-0"
-    });
+  if (registry?.id !== "material") {
+    return { root: inputControl, input };
   }
 
-  input.addEventListener("input", () => {
-    if (icon) {
-      updateMaterialIcon(icon, input.value);
-    }
+  const icon = materialIconElement(input.value, {
+    className: "editor-material-control-icon flex-shrink-0"
   });
-  input.addEventListener("change", () => onChange(entry.path, formatStringLiteral(input.value, entry.source), { literal: false }));
-  if (icon) {
-    const controlRow = element("div", "editor-material-control d-flex align-items-center gap-2 min-w-0");
-    inputControl.classList.add("editor-grow-control");
-    controlRow.append(icon, inputControl);
-    return controlRow;
-  }
-
-  return inputControl;
+  input.addEventListener("input", () => updateMaterialIcon(icon, input.value));
+  const root = element("div", "editor-material-control d-flex align-items-center gap-2 min-w-0");
+  inputControl.classList.add("editor-grow-control");
+  root.append(icon, inputControl);
+  return { root, input };
 }
 
 function soundControl(entry, literal, onChange) {
@@ -1419,7 +1383,7 @@ function loreControl(entry, onChange) {
   return trigger;
 }
 
-function openMessageEditor({ entry, source, title, eyebrow, lore = false, onSave }) {
+export function openMessageEditor({ entry, source, title, eyebrow, lore = false, onSave }) {
   const content = element("div", "editor-rich-dialog-layout d-grid gap-3");
   const editor = element("div", "editor-rich-dialog-primary editor-rich-dialog-primary--message d-grid gap-2 min-w-0");
   const input = element("textarea", `form-control editor-input editor-input--message${lore ? " editor-input--lore" : ""}`);
@@ -1433,8 +1397,9 @@ function openMessageEditor({ entry, source, title, eyebrow, lore = false, onSave
 
   const hint = element("small", "editor-control-hint");
   const preview = element("div");
+  const validateMessage = () => validateExpressionInput(input, hint, "message");
   const updatePreview = () => {
-    validateExpression(input, hint, "message");
+    validateMessage();
     preview.replaceChildren(messagePreviewElement(input.value, { macros: entry.messageMacros }));
   };
   input.addEventListener("input", updatePreview);
@@ -1456,13 +1421,12 @@ function openMessageEditor({ entry, source, title, eyebrow, lore = false, onSave
     content,
     initialFocus: input,
     onSave: () => {
-      if (!validateExpression(input, hint, "message")) {
+      if (!validateMessage()) {
         input.reportValidity();
         return false;
       }
 
-      onSave(input.value);
-      return true;
+      return onSave?.(input.value);
     }
   });
 }
@@ -2199,7 +2163,7 @@ function equivalentLabels(left, right) {
   return normalize(left) === normalize(right);
 }
 
-function toggleControl(label, checked) {
+export function toggleControl(label, checked) {
   const root = element("label", "editor-switch editor-switch--small d-inline-flex align-items-center gap-2 mb-0");
   const input = element("input", "visually-hidden");
   input.type = "checkbox";
@@ -2209,15 +2173,6 @@ function toggleControl(label, checked) {
   track.setAttribute("aria-hidden", "true");
   root.append(input, track, element("span", "editor-switch-state", label));
   return { root, input };
-}
-
-function validateExpression(input, hint, language) {
-  const problem = expressionProblem(input.value, language);
-  input.setCustomValidity(problem);
-  hint.classList.toggle("is-error", Boolean(problem));
-  hint.textContent = problem;
-  hint.hidden = !problem;
-  return !problem;
 }
 
 function inferType(entry, schemaId = "") {

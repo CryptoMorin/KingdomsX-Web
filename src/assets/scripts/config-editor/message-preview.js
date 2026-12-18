@@ -899,7 +899,13 @@ function unquoteConditionalOutput(value) {
     .replaceAll("\\\\", "\\");
 }
 
-function renderLines(root, lines, conditionalLineGroups = [], { interactive = true } = {}) {
+export function renderMessageTitle(root, source, macros) {
+  const parsed = parseMessagePreview(source, { macros });
+  root.replaceChildren();
+  renderLines(root, parsed.lines, parsed.conditionalLineGroups, { interactive: false, inline: true });
+}
+
+function renderLines(root, lines, conditionalLineGroups = [], { interactive = true, inline = false } = {}) {
   const multilineGroups = new Set();
   const groupLineCounts = new Map();
 
@@ -916,7 +922,7 @@ function renderLines(root, lines, conditionalLineGroups = [], { interactive = tr
   }
 
   lines.forEach((segments, index) => {
-    const line = element("div", "editor-message-preview-line");
+    const line = element(inline ? "span" : "div", inline ? "d-block" : "editor-message-preview-line");
     const group = conditionalLineGroups[index]?.find((id) => multilineGroups.has(id));
 
     if (group) {

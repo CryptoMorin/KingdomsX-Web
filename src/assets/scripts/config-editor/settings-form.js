@@ -410,3 +410,19 @@ function semanticGroupLabel(entry, fallback) {
 
   return fallback;
 }
+
+export function findSectionOwner(sections, targetPath) {
+  for (const owner of sections ?? []) {
+    if (owner.path?.length && samePath(owner.path, targetPath)) {
+      return owner;
+    }
+
+    const nested = findSectionOwner(owner.groups, targetPath);
+
+    if (nested) {
+      return nested;
+    }
+  }
+
+  return null;
+}

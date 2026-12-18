@@ -4,6 +4,10 @@ export function nextControlId(prefix = "editor-control") {
   return `${prefix}-${++floatingControlId}`;
 }
 
+export function pluralize(count, word) {
+  return `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
+}
+
 export function element(tagName, className = "", content = "") {
   const node = document.createElement(tagName);
 
@@ -32,7 +36,9 @@ export function selectOption(label, value, selected) {
 export function actionButton(label, iconClass, className) {
   const node = element("button", className);
   node.type = "button";
-  node.append(element("i", iconClass), document.createTextNode(label));
+  const icon = element("i", iconClass);
+  icon.setAttribute("aria-hidden", "true");
+  node.append(icon, document.createTextNode(label));
   return node;
 }
 
@@ -41,7 +47,9 @@ export function iconButton(label, iconClass, className) {
   node.type = "button";
   node.title = label;
   node.setAttribute("aria-label", label);
-  node.append(element("i", iconClass));
+  const icon = element("i", iconClass);
+  icon.setAttribute("aria-hidden", "true");
+  node.append(icon);
   return node;
 }
 
@@ -138,7 +146,9 @@ export function moreActionsMenu(items, label) {
   toggle.setAttribute("aria-expanded", "false");
   toggle.dataset.bsToggle = "dropdown";
   toggle.dataset.bsAutoClose = "true";
-  toggle.append(element("i", "fa-solid fa-ellipsis-vertical"));
+  const toggleIcon = element("i", "fa-solid fa-ellipsis-vertical");
+  toggleIcon.setAttribute("aria-hidden", "true");
+  toggle.append(toggleIcon);
   const list = element("div", "dropdown-menu dropdown-menu-end editor-more-actions-menu");
   let previousDanger = false;
 
@@ -155,6 +165,7 @@ export function moreActionsMenu(items, label) {
     button.classList.toggle("editor-more-actions-item--danger", danger);
     button.type = "button";
     const icon = element("span", "editor-more-actions-icon d-inline-grid flex-shrink-0");
+    icon.setAttribute("aria-hidden", "true");
     icon.append(element("i", iconClass));
     const copy = element("span", "editor-more-actions-copy d-grid min-w-0");
     copy.append(element("span", "editor-more-actions-title fw-semibold", itemLabel));

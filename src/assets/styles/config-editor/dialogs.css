@@ -419,6 +419,7 @@ html[data-editor-text-size="large"] :is(.config-editor, .editor-dialog) :is(
 html[data-editor-text-size="large"] :is(.config-editor, .editor-dialog) :is(
   .editor-file-browser-count,
   .editor-sidebar-badge,
+  .editor-review-warning-badge,
   .editor-addon-pill,
   .editor-badge,
   .editor-setting-default,
@@ -508,4 +509,77 @@ html[data-editor-input-font="minecraft"][data-editor-text-size="large"] :is(.con
 
 .editor-is-busy {
   cursor: progress;
+}
+
+.editor-kbd {
+  min-width: 1.5rem;
+  padding: 0.1rem 0.35rem;
+  border: 0.0625rem solid rgba(115, 144, 169, 0.35);
+  border-radius: 0.3rem;
+  background: rgba(5, 13, 20, 0.72);
+  color: var(--muted);
+  font-family: var(--editor-mono);
+  font-size: 0.65rem;
+}
+
+.editor-palette-dialog {
+  width: min(44rem, calc(100vw - 1.5rem));
+  margin-block-start: max(1rem, calc(50dvh - 18rem));
+  max-height: min(36rem, calc(100dvh - 2rem));
+}
+
+.editor-palette-dialog[open],
+.editor-palette-shell,
+.editor-palette-results,
+.editor-palette-item {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.editor-palette-dialog[open] {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.editor-palette-shell {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.editor-palette-body {
+  background: rgba(4, 10, 16, 0.65);
+}
+
+.editor-palette-item {
+  border: 0.0625rem solid var(--editor-panel-border);
+  border-radius: var(--kingdomsx-radius-compact);
+  background: var(--kingdomsx-nested-background);
+  color: var(--text);
+}
+
+.editor-palette-clear {
+  --bs-btn-color: var(--muted);
+  --bs-btn-hover-color: var(--amber);
+  --bs-btn-active-color: var(--amber);
+  font-size: 0.75rem;
+}
+
+.editor-palette-item.is-selected {
+  border-color: var(--kingdomsx-selected-border);
+  background: var(--kingdomsx-selected-background);
+}
+
+.editor-palette-item-meta {
+  color: var(--dim);
+  font-size: 0.7rem;
+}
+
+.editor-search-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 576px) {
+  .editor-search-origin {
+    max-width: 42%;
+  }
 }

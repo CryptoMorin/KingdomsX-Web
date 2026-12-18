@@ -1,3 +1,5 @@
+import { labelForKey } from "./schema-options.js";
+import { buildingBlockModel } from "./building-model.js";
 import { playerHeadTextureUrl } from "./minecraft-assets.js";
 import { canRenderMinecraftModels } from "./minecraft-renderer.js";
 import {
@@ -7,7 +9,9 @@ import {
   engineHubSetupHologramHeight
 } from "./building-hologram.js";
 import {
+  BUILDING_LEVEL_PREVIEW_LIMIT,
   configuredBuildingMaxLevel,
+  DEFAULT_BUILDING_LEVELS,
   schematicLevelPreviews,
   schematicPreviewsEnabled,
   schematicSelectionForBuilding
@@ -15,7 +19,7 @@ import {
 import { remoteSchematicPathEditable } from "./remote-workspace-manifest.js";
 import { parseSimpleLiteral, pathKey } from "./yaml-source.js";
 
-export function createSchematicPreview(elements) {
+export function createSchematicPreview(elements, { onSelectLevel } = {}) {
   let activeWorkspace = null;
   let activeSession = null;
   let activeFileName = "";
@@ -27,6 +31,7 @@ export function createSchematicPreview(elements) {
   let activeFallbackName = "Building";
   let activeResourcePath = "";
   let activeResourceBytes = null;
+  let activeLevelNumber = 1;
   let renderMode = "";
   let loadSequence = 0;
   let levelSequence = 0;
@@ -35,6 +40,12 @@ export function createSchematicPreview(elements) {
   const disposeViewer = () => {
     viewer?.dispose();
     viewer = null;
+  };
+
+  const suspend = () => {
+    loadSequence += 1;
+    levelSequence += 1;
+    disposeViewer();
   };
 
   const invalidate = () => {
@@ -49,6 +60,7 @@ export function createSchematicPreview(elements) {
     activeFallbackName = "Building";
     activeResourcePath = "";
     activeResourceBytes = null;
+    activeLevelNumber = 1;
     renderMode = "";
     loadSequence += 1;
     levelSequence += 1;
@@ -57,28 +69,34 @@ export function createSchematicPreview(elements) {
 
   const selectLevel = async (resource) => {
     const request = ++levelSequence;
+    activeLevelNumber = resource.level;
     disposeViewer();
     setSelectedLevel(elements.levels, resource.level);
+
+    if (renderMode === "building") {
+      onSelectLevel?.(resource.level);
+    }
+
     elements.canvas.style.visibility = "hidden";
     elements.status.hidden = false;
     elements.status.textContent = `Loading level ${resource.level}…`;
     elements.notice.hidden = true;
 
     try {
-      const [{ renderMinecraftStructure }, { parseWorldEditSchematic }] = await Promise.all([
-        import("./minecraft-structure-viewer.js"),
-        import("./worldedit-schematic.js")
-      ]);
-      const schematic = await cachedSchematic(resource.bytes, parseWorldEditSchematic);
+      const basic = resource.origin === "config";
+      const { renderMinecraftStructure } = await import("./minecraft-structure-viewer.js");
+      const schematic = basic
+        ? buildingBlockModel(activeConfigIndex, activeSchemaId, resource.level, activeMessageMacros)
+        : await cachedSchematic(resource.bytes, (await import("./worldedit-schematic.js")).parseWorldEditSchematic);
 
       if (request !== levelSequence) {
         return;
       }
 
-      const holograms = buildingHologramPreview(activeConfigIndex, resource.level, {
+      const holograms = schematic.mine ? [] : buildingHologramPreview(activeConfigIndex, resource.level, {
         macros: activeMessageMacros,
         fallbackName: activeFallbackName,
-        setupHeight: engineHubSetupHologramHeight(activeFileName || activeResourcePath)
+        setupHeight: basic ? null : engineHubSetupHologramHeight(activeFileName || activeResourcePath)
       });
       const hologramOrigin = buildingHologramOrigin(
         schematic.blocks,
@@ -102,8 +120,10 @@ export function createSchematicPreview(elements) {
       setSchematicSource(elements, resource.origin, resource.path);
       elements.meta.replaceChildren(
         pill(resource.levelLabel),
-        formatPill(schematic.format),
-        pill(`${schematic.dimensions.width} × ${schematic.dimensions.height} × ${schematic.dimensions.length}`),
+        ...(basic ? [pill(labelForKey(schematic.blocks[0].id))] : [
+          formatPill(schematic.format),
+          pill(`${schematic.dimensions.width} × ${schematic.dimensions.height} × ${schematic.dimensions.length}`)
+        ]),
         pill(blockCount(schematic.blocks.length)),
         ...(holograms.length ? [hologramPill()] : [])
       );
@@ -122,13 +142,14 @@ export function createSchematicPreview(elements) {
     }
   };
 
-  const render = async ({ workspace, session, schemaId, configIndex, messageMacros = null }) => {
-    if (!schematicPreviewsEnabled(workspace)) {
-      invalidate();
-      elements.container.hidden = true;
-      return;
-    }
-
+  const render = async ({
+    workspace,
+    session,
+    schemaId,
+    configIndex,
+    messageMacros = null,
+    desiredLevel = null
+  }) => {
     const fileName = session?.fileName ?? "";
     const maxLevel = configuredBuildingMaxLevel(configIndex);
     const pressureMine = isPressureMine(configIndex);
@@ -141,7 +162,9 @@ export function createSchematicPreview(elements) {
       && maxLevel === activeMaxLevel
       && pressureMine === activePressureMine
       && configIndex === activeConfigIndex
-      && messageMacros === activeMessageMacros) {
+      && messageMacros === activeMessageMacros
+      && (desiredLevel == null || desiredLevel === activeLevelNumber)
+      && viewer) {
       return;
     }
 
@@ -189,38 +212,32 @@ export function createSchematicPreview(elements) {
       return;
     }
 
-    const resources = schematicLevelPreviews(selection.resources, maxLevel);
+    const basic = !selection.resources.length;
+    const resources = basic
+      ? schematicLevelPreviews([{ level: 1, origin: "config" }], Math.min(maxLevel ?? DEFAULT_BUILDING_LEVELS, BUILDING_LEVEL_PREVIEW_LIMIT))
+      : schematicLevelPreviews(selection.resources, maxLevel, { limit: BUILDING_LEVEL_PREVIEW_LIMIT });
 
-    if (!resources.length) {
-      if (selection.source !== "workspace") {
-        return;
-      }
-
-      elements.container.hidden = false;
-      elements.viewport.hidden = true;
-      elements.title.textContent = buildingSchematicTitle(fileName, schemaId, configIndex);
-      elements.help.textContent = "Your files contain building designs, but none for this building. The editor will not use the default design while custom designs are present.";
-      setSchematicSource(elements, "workspace");
-      elements.levels.replaceChildren();
-      elements.meta.replaceChildren();
-      elements.notice.hidden = true;
-      return;
-    }
+    const initialResource = matchingResourceForLevel(resources, desiredLevel) ?? resources[0];
+    activeLevelNumber = initialResource.level;
 
     elements.container.hidden = false;
-    elements.title.textContent = buildingSchematicTitle(fileName, schemaId, configIndex);
-    setSchematicSource(elements, selection.source, resources[0].path);
+    elements.title.textContent = basic
+      ? `${buildingName(fileName)} 3D preview`
+      : buildingSchematicTitle(fileName, schemaId, configIndex);
+    setSchematicSource(elements, initialResource.origin, initialResource.path);
     elements.meta.replaceChildren();
     elements.levels.replaceChildren(...resources.map((resource) => levelButton(resource, selectLevel)));
 
     if (!canRenderMinecraftModels()) {
+      setSelectedLevel(elements.levels, initialResource.level);
       elements.canvas.style.visibility = "hidden";
       elements.status.hidden = false;
       elements.status.textContent = "This browser cannot render the interactive Minecraft preview.";
+      onSelectLevel?.(initialResource.level);
       return;
     }
 
-    await selectLevel(resources[0]);
+    await selectLevel(initialResource);
   };
 
   const renderFile = async (file, { workspace, configIndex, messageMacros = null } = {}) => {
@@ -249,6 +266,7 @@ export function createSchematicPreview(elements) {
     activeFallbackName = buildingNameFromSchematicPath(file?.path);
     activeResourcePath = file?.path ?? "";
     activeResourceBytes = file?.bytes ?? null;
+    activeLevelNumber = 1;
     renderMode = "file";
     loadSequence += 1;
     levelSequence += 1;
@@ -286,33 +304,32 @@ export function createSchematicPreview(elements) {
   return {
     render,
     renderFile,
+    suspend,
     invalidate,
     cleanup: invalidate
   };
 }
 
-function setSchematicSource(elements, source, path = "") {
-  const fromWorkspace = source === "workspace";
-  const hasMatchingFile = Boolean(path);
-  elements.source.hidden = false;
-  elements.source.textContent = fromWorkspace
-    ? hasMatchingFile
-      ? "From your files"
-      : "No matching design"
-    : "Default design";
-  elements.source.classList.toggle("is-workspace", fromWorkspace);
-  elements.source.classList.toggle("is-bundled", !fromWorkspace);
-  elements.source.title = fromWorkspace
-    ? path || "The opened files contain building designs, but none match this building."
-    : "No schematic files were opened, so this preview uses the versioned default design provided by EngineHub.";
-
-  if (!hasMatchingFile) {
-    return;
+function matchingResourceForLevel(resources, level) {
+  if (!Number.isInteger(level)) {
+    return null;
   }
 
-  elements.help.textContent = fromWorkspace
-    ? `From ${path}. Drag to rotate, scroll to zoom, or right-drag to move.`
-    : "No building schematics are in the open files, so this preview uses EngineHub's default. Drag to rotate, scroll to zoom, or right-drag to move.";
+  return resources.find((resource) => resource.level === level)
+    ?? resources.find((resource) => resource.sourceLevel <= level && level <= (resource.endLevel ?? resource.sourceLevel))
+    ?? resources[0]
+    ?? null;
+}
+
+function setSchematicSource(elements, source, path = "") {
+  const basic = source === "config";
+  elements.addon.hidden = basic;
+  elements.source.hidden = basic;
+  elements.source.textContent = "From your files";
+  elements.source.classList.add("is-workspace");
+  elements.source.title = path;
+  elements.canvas.setAttribute("aria-label", basic ? "Interactive 3D Minecraft building preview" : "Interactive 3D Minecraft schematic preview");
+  elements.help.textContent = `${basic ? "Based on the building configuration" : `From ${path}`}. Drag to rotate, scroll to zoom, or right-drag to move.`;
 }
 
 function levelButton(resource, selectLevel) {
@@ -321,7 +338,7 @@ function levelButton(resource, selectLevel) {
   button.className = "btn btn-sm btn-site-secondary editor-schematic-preview-level";
   button.textContent = resource.levelLabel;
 
-  if (resource.sourceLevel && resource.sourceLevel !== resource.level) {
+  if (resource.origin !== "config" && resource.sourceLevel && resource.sourceLevel !== resource.level) {
     button.title = `This level uses the schematic that starts at level ${resource.sourceLevel}.`;
   }
 

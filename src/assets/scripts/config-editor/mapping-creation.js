@@ -121,7 +121,7 @@ function resolveMappingCreationSpec({ schemaId, fileName, group, entryKey, guiSl
     return dialogSpec({
       eyebrow: "Chat marker",
       descriptionCopy: "Create an item marker inside ",
-      parentLabel: "Show Item / Main Hand / Replace",
+      parentLabel: "Show Item → Main Hand → Replace",
       title: "Add a chat marker",
       actionLabel: "Add chat marker",
       keyLabel: "Marker",
@@ -136,7 +136,7 @@ function resolveMappingCreationSpec({ schemaId, fileName, group, entryKey, guiSl
     return dialogSpec({
       eyebrow: "Countdown sound",
       descriptionCopy: "Add a sound at another countdown second inside ",
-      parentLabel: "Countdown / Sound",
+      parentLabel: "Countdown → Sound",
       title: "Add a countdown sound",
       actionLabel: "Add countdown sound",
       keyLabel: "Countdown second",

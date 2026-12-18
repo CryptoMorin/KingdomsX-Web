@@ -167,11 +167,14 @@ export async function exampleWorkspace() {
     ]],
     ["declarations/building.yml"],
     ["declarations/structure.yml"],
+    ["declarations/turret.yml"],
     ["Structures/nexus.yml"],
+    ["Turrets/arrow.yml"],
     ["guis/structures/nexus/nexus.yml", ["title", "rows", "sound", "options"]],
+    ["ranks.yml"],
     ["languages/en.yml", [
       "prefix", "chat-input", "worlds", "variables", "time-formatter",
-      "date-formatter", "none", "building", "nexus", "no-kingdom"
+      "date-formatter", "none", "building", "nexus", "turrets", "no-kingdom"
     ]],
     ["enginehub.yml"]
   ];
@@ -185,7 +188,7 @@ export async function exampleWorkspace() {
     return createFileSession(fileName, UTF8_ENCODER.encode(source), true);
   }))).sort(compareSessions);
   const archiveEntries = schematicCatalog.schematics
-    .filter(({ resourceName }) => /^schematics\/structures\/nexus\/[1-5]\.schematic$/.test(resourceName))
+    .filter(({ resourceName }) => /^schematics\/(?:structures\/nexus\/[1-5]|turrets\/arrow\/[1-3])\.schematic$/.test(resourceName))
     .map(({ resourceName: path, data }) => ({ path, bytes: decodeBase64(data) }));
 
   return createWorkspace({

@@ -63,14 +63,30 @@ export function openRichValueDialog({
   dialog.append(header, body, footer);
 
   const closeDialog = () => dialog.close();
+  let saving = false;
+
   close.addEventListener("click", closeDialog);
   cancel.addEventListener("click", closeDialog);
-  save.addEventListener("click", () => {
-    if (onSave?.() === false) {
+  save.addEventListener("click", async () => {
+    if (saving) {
       return;
     }
 
-    dialog.close();
+    saving = true;
+    save.disabled = true;
+
+    try {
+      if (await onSave?.() === false) {
+        return;
+      }
+
+      if (dialog.open) {
+        dialog.close();
+      }
+    } finally {
+      saving = false;
+      save.disabled = false;
+    }
   });
   dialog.addEventListener("close", () => dialog.remove(), { once: true });
 

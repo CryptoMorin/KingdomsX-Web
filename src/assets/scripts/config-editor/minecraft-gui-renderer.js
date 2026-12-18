@@ -3,7 +3,7 @@ import {
   normalizeMaterialId,
   playerHeadTextureUrl
 } from "./minecraft-assets.js";
-import { drawMinecraftText } from "./minecraft-bitmap-font.js";
+import { drawMinecraftText, measureMinecraftTextBounds } from "./minecraft-bitmap-font.js";
 import { readMinecraftFile, renderMinecraftModel } from "./minecraft-renderer.js";
 
 const GUI_SCALE = 2;
@@ -199,6 +199,7 @@ function drawBackground(context, image, layout, scale) {
 
 async function drawItems(canvas, preview, layout, scale) {
   const groups = new Map();
+  const counts = [];
 
   preview.slots.forEach((slot, index) => {
     const option = slot.options.at(-1);
@@ -210,6 +211,10 @@ async function drawItems(canvas, preview, layout, scale) {
 
     if (!option || !geometry || !material) {
       return;
+    }
+
+    if (option.amount > 1) {
+      counts.push({ geometry, text: String(option.amount) });
     }
 
     const skinUrl = material === "player_head"
@@ -248,6 +253,17 @@ async function drawItems(canvas, preview, layout, scale) {
         drawFallbackItem(placement, group.material)
       ));
     }
+  }));
+
+  const context = canvas.getContext("2d");
+  await Promise.all(counts.map(async ({ geometry, text }) => {
+    const { width } = await measureMinecraftTextBounds(text);
+    // Leave 3 GUI pixels inside the slot edge for the selection outline
+    const countScale = scale * 0.75;
+    const x = Math.round((geometry.itemX + 14) * scale - width * countScale) / countScale;
+    const y = Math.round((geometry.itemY + 14) * scale - 8 * countScale) / countScale;
+    await drawMinecraftText(context, text, { x: x + 1, y: y + 1, scale: countScale, color: "#3f3f3f" });
+    await drawMinecraftText(context, text, { x, y, scale: countScale, color: "#ffffff" });
   }));
 }
 

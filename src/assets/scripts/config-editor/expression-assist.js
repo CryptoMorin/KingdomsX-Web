@@ -1,5 +1,6 @@
-import { evaluateExpressionWithSteps } from "./expression-evaluator.js";
+import { evaluateExpressionWithSteps, formatExpressionResult } from "./expression-evaluator.js";
 import { evaluateCondition, sampleConditionValue } from "./condition-evaluator.js";
+import { expressionProblem } from "./kingdoms-yaml.js";
 import {
   CONDITION_OPERATOR_GROUPS,
   EXPRESSION_PLACEHOLDER_GROUPS,
@@ -8,7 +9,7 @@ import {
 } from "./language-catalog.js";
 import { createFloatingControl, element } from "./dom.js";
 import { insertionLibrary } from "./insertion-library.js";
-import { DURATION_UNITS } from "./value-controls.js";
+import { openRichValueDialog } from "./rich-value-dialog.js";
 
 const VARIABLE_HELP = {
   lvl: "Current upgrade level",
@@ -33,7 +34,7 @@ const ADVANCED_CONDITION_OPS = [
   ...CONDITION_OPERATOR_GROUPS[1][1]
 ];
 
-function analyzeExpression(source) {
+export function analyzeExpression(source) {
   const value = String(source ?? "");
   let searchable = value.replace(/'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"/g, " ");
   const bracedVariables = [];
@@ -156,7 +157,7 @@ export function expressionAssist(input, language, onInput = () => {}, suggestedS
   return root;
 }
 
-export function expressionCalculator(input) {
+function expressionCalculator(input) {
   const root = element("section", "editor-expression-sample rounded-3 p-3 d-grid gap-3");
   const heading = element("div", "d-grid gap-1");
   heading.append(
@@ -179,7 +180,7 @@ export function expressionCalculator(input) {
 
     result.classList.toggle("is-error", Boolean(evaluated.problem));
     resultLabel.textContent = evaluated.problem ? "Cannot calculate this sample" : "Sample result";
-    resultValue.textContent = evaluated.problem || formatResult(evaluated.value, evaluated.resultType);
+    resultValue.textContent = evaluated.problem || formatExpressionResult(evaluated.value, evaluated.resultType);
     stepList.replaceChildren(...evaluated.steps.map((step) => element("li", "", step)));
     steps.hidden = Boolean(evaluated.problem) || evaluated.steps.length === 0;
   };
@@ -286,36 +287,72 @@ function tokenButton(label, help, kind, onClick) {
   return node;
 }
 
+export function validateExpressionInput(input, hint, language) {
+  const problem = expressionProblem(input.value, language);
+  input.setCustomValidity(problem);
+  hint.classList.toggle("is-error", Boolean(problem));
+  hint.textContent = problem;
+  hint.hidden = !problem;
+  return !problem;
+}
+
+export function openExpressionEditorDialog({
+  language = "math",
+  eyebrow,
+  title,
+  value = "",
+  defaultSource = "",
+  placeholder = "",
+  saveLabel = "Save changes",
+  onSave
+}) {
+  const isCondition = language === "condition";
+  const content = element("div", "editor-rich-dialog-layout d-grid gap-3");
+  const editor = element("div", "editor-rich-dialog-primary d-grid gap-2 min-w-0");
+  const input = element("textarea", "form-control editor-input editor-input--expression");
+  input.rows = 4;
+  input.value = String(value ?? "");
+  input.spellcheck = false;
+  input.setAttribute("aria-label", isCondition ? "Condition" : "Formula");
+  input.placeholder = placeholder || (isCondition
+    ? "Example: kingdoms_members >= 5 && !pacifist"
+    : "Example: base + (lvl * 10)");
+  const hint = element("small", "editor-control-hint");
+  const validate = () => validateExpressionInput(input, hint, language);
+  input.addEventListener("input", validate);
+  editor.append(input, hint);
+
+  const tools = element("aside", "editor-rich-dialog-tools d-grid align-content-start gap-3 min-w-0");
+  tools.append(expressionAssist(input, language, validate, defaultSource));
+
+  if (language === "math") {
+    tools.append(expressionCalculator(input));
+  } else if (isCondition) {
+    tools.append(conditionCalculator(input));
+  }
+
+  content.append(editor, tools);
+  validate();
+
+  return openRichValueDialog({
+    eyebrow: eyebrow ?? (isCondition ? "Condition" : "Formula"),
+    title,
+    content,
+    initialFocus: input,
+    saveLabel,
+    onSave: () => {
+      if (!validate()) {
+        input.reportValidity();
+        return false;
+      }
+
+      return onSave?.(input.value);
+    }
+  });
+}
+
 function unique(values) {
   return [...new Set(values)];
-}
-
-function formatResult(value, resultType) {
-  if (resultType === "duration") {
-    return formatDurationResult(value);
-  }
-
-  return Number.isInteger(value) ? value.toLocaleString() : Number(value.toFixed(6)).toLocaleString();
-}
-
-function formatDurationResult(milliseconds) {
-  if (milliseconds === 0) {
-    return "0 milliseconds";
-  }
-
-  for (const unit of DURATION_UNITS) {
-    const amount = milliseconds / unit.milliseconds;
-
-    if (!Number.isInteger(amount)) {
-      continue;
-    }
-
-    const label = Math.abs(amount) === 1 ? unit.value.replace(/s$/, "") : unit.value;
-
-    return `${amount.toLocaleString()} ${label}`;
-  }
-
-  return `${Number(milliseconds.toFixed(6)).toLocaleString()} milliseconds`;
 }
 
 function insertButton(label, help, onClick) {

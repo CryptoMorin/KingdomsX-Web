@@ -619,10 +619,10 @@ html[data-editor-text-size="large"] :is(.config-editor, .editor-dialog) :is(
 
 .editor-search-select-value-preview {
   inset: 0;
+  align-items: center;
   padding: 0.375rem 2.35rem 0.375rem 0.75rem;
   color: var(--text);
   font-size: 0.875rem;
-  pointer-events: none;
 }
 
 .editor-search-select-control.has-clean-preview .editor-input {
@@ -643,12 +643,9 @@ html[data-editor-text-size="large"] :is(.config-editor, .editor-dialog) :is(
 }
 
 .editor-search-select-icon {
-  top: 50%;
   right: 0.85rem;
   color: var(--dim);
   font-size: 0.68rem;
-  pointer-events: none;
-  transform: translateY(-50%);
 }
 
 .editor-search-select:focus-within .editor-search-select-icon {
@@ -659,7 +656,6 @@ html[data-editor-text-size="large"] :is(.config-editor, .editor-dialog) :is(
   z-index: 40;
   top: calc(100% + 0.35rem);
   max-height: min(21rem, 48vh);
-  overflow-y: auto;
   padding: 0.4rem;
   border: 0.0625rem solid rgba(251, 176, 59, 0.325);
   border-radius: var(--editor-button-radius);
@@ -672,7 +668,64 @@ html[data-editor-text-size="large"] :is(.config-editor, .editor-dialog) :is(
   bottom: calc(100% + 0.35rem);
 }
 
+@supports (appearance: base-select) {
+  select.editor-input:not([multiple]),
+  select.editor-input:not([multiple])::picker(select) {
+    appearance: base-select;
+  }
+
+  select.editor-input:not([multiple]) {
+    display: flex;
+    justify-content: space-between;
+    min-width: 0;
+    background-image: none;
+    padding-right: 0.75rem;
+    align-items: center;
+  }
+
+  select.editor-input::picker-icon {
+    color: var(--dim);
+    font-size: 0.68rem;
+  }
+
+  select.editor-input:open::picker-icon {
+    color: var(--amber);
+  }
+
+  select.editor-input::picker(select) {
+    width: anchor-size(width);
+    max-height: min(21rem, 48vh);
+    overflow-y: auto;
+    margin-block: 0.35rem;
+    padding: 0.4rem;
+    border: 0.0625rem solid rgba(251, 176, 59, 0.325);
+    border-radius: var(--editor-button-radius);
+    background: rgba(4, 11, 17, 0.975);
+    box-shadow: 0 1rem 2.6rem rgba(0, 0, 0, 0.475);
+  }
+
+  select.editor-input option {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.12rem;
+    padding: 0.58rem 0.7rem;
+    border-radius: 0.45rem;
+    color: var(--text);
+    font-family: var(--kingdomsx-font-body);
+    font-size: 0.75rem;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  select.editor-input option:is(:hover, :focus-visible, :checked) {
+    outline: none;
+    background: rgba(251, 176, 59, 0.125);
+    color: #fff3d8;
+  }
+}
+
 .editor-search-select-option {
+  background: transparent;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.12rem;
   padding: 0.58rem 0.7rem;
@@ -689,7 +742,6 @@ html[data-editor-text-size="large"] :is(.config-editor, .editor-dialog) :is(
 }
 
 .editor-search-select-name {
-  color: var(--text);
   font-size: 0.75rem;
   font-weight: 650;
 }
@@ -1513,7 +1565,8 @@ html[data-editor-text-size="large"] :is(.config-editor, .editor-dialog) :is(
   box-shadow: 0 0 0 0.0625rem var(--amber-tint-20);
 }
 
-.editor-list-row.is-sortable-ghost {
+.editor-list-row.is-sortable-ghost,
+.editor-rank-chip.is-sortable-ghost {
   opacity: 0.3;
 }
 
