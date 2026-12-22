@@ -96,6 +96,11 @@
   "overrides": {
     "@cloudflare/vitest-plugin": {
       "zod": "4.6.7"
+    },
+    "svgo": {
+      "css-select": "7.0.0",
+      "css-what": "8.1.0",
+      "domutils": "4.1.2"
     }
   },
   "allowScripts": {
