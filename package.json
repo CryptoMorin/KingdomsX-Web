@@ -57,10 +57,10 @@
   "dependencies": {
     "@astrojs/sitemap": "^3.7.8",
     "@codemirror/commands": "^6.11.2",
-    "@codemirror/lang-yaml": "^6.1.3",
+    "@codemirror/lang-yaml": "^6.1.4",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.3",
+    "@codemirror/view": "^6.44.4",
     "@fortawesome/fontawesome-free": "^7.3.1",
     "@lezer/highlight": "^1.2.5",
     "@tsparticles/engine": "^4.6.0",
@@ -69,34 +69,31 @@
     "@tsparticles/preset-fire": "^4.6.0",
     "@tsparticles/updater-rotate": "^4.6.0",
     "@tsparticles/updater-wobble": "^4.6.0",
-    "astro": "7.5.1",
+    "astro": "7.5.3",
     "bootstrap": "^5.3.9",
     "buffer": "6.0.3",
     "codemirror": "^6.0.2",
     "fflate": "^0.8.4",
     "gsap": "^3.15.1",
-    "minecraft-data": "3.119.0",
+    "minecraft-data": "3.120.0",
     "photoswipe": "^5.4.4",
     "prismarine-nbt": "2.8.0",
     "prismarine-schematic": "1.3.0",
     "protodef": "1.19.0",
     "sortablejs": "^1.15.7",
-    "three": "0.187.0"
+    "three": "0.188.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.11",
-    "@cloudflare/vitest-plugin": "^1.11.3",
-    "@cloudflare/workers-types": "^5.20261210.1",
-    "@playwright/test": "^1.66.0",
-    "typescript": "7.0.2",
+    "@biomejs/biome": "^2.6.12",
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@playwright/test": "^1.66.1",
+    "typescript": "7.1.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.173.1",
+    "wrangler": "^4.177.0",
     "yaml": "^2.9.1"
   },
   "overrides": {
-    "@cloudflare/vitest-plugin": {
-      "zod": "4.6.7"
-    },
     "svgo": {
       "css-select": "7.0.0",
       "css-what": "8.1.0",
@@ -106,6 +103,6 @@
   "allowScripts": {
     "@tsparticles/engine": false,
     "esbuild@0.28.2": true,
-    "workerd@1.20261208.1": true
+    "workerd@1.20261217.1": true
   }
 }
