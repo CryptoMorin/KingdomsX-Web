@@ -97,6 +97,10 @@ export function observedMessageReferences(sources) {
   return [...references];
 }
 
+export function hasMessageFormatting(source) {
+  return /&(?:[0-9a-fk-or]|#[0-9a-f]{6})|\{[$#][^{}]+}|\{\?|\bhover:\{/i.test(source);
+}
+
 export function parseMessagePreview(source, { macros = null } = {}) {
   const context = {
     interactions: [],

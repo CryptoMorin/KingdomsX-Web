@@ -1,12 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { strFromU8, unzipSync, zipSync } from "fflate";
-import {
-  deriveRemoteEditorSecrets,
-  encryptRemotePayload,
-  REMOTE_PAYLOAD_KIND,
-  sha256Hex
-} from "../../src/assets/scripts/config-editor/remote-session-crypto.js";
+import { strFromU8, unzipSync } from "fflate";
 import {
   acknowledgeExperimentalEditor,
   capturePageErrors,
@@ -15,75 +9,7 @@ import {
   openWorkspaceFile,
   switchEditorMode
 } from "./editor-test-support.js";
-
-const linkSeed = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
-
-async function mockRemoteWorkspace(context, { now = Date.now(), files = { "config.yml": "enabled: true\n" } } = {}) {
-  const { id: sessionId, key } = await deriveRemoteEditorSecrets(linkSeed);
-  const sources = Object.fromEntries(Object.entries(files).map(([path, source]) => [path, new TextEncoder().encode(source)]));
-  const manifest = new TextEncoder().encode(JSON.stringify({
-    protocol: 1,
-    pluginVersion: "1.17.27.1",
-    files: await Promise.all(Object.entries(sources).map(async ([path, source]) => ({ path, sha256: await sha256Hex(source) }))),
-    capabilities: {
-      schematicDirectories: [],
-      outpostPageDirectories: []
-    }
-  }));
-  const archive = zipSync({
-    ...sources,
-    "kingdomsx-editor.json": manifest
-  });
-  const encrypted = await encryptRemotePayload(archive, {
-    sessionId,
-    key,
-    kind: REMOTE_PAYLOAD_KIND.original,
-    revision: 0
-  });
-  const expiresAt = now + 60 * 60 * 1_000;
-  const snapshot = {
-    type: "session",
-    protocol: 1,
-    sequence: 2,
-    state: "ready",
-    resultRevision: 0,
-    expiresAt
-  };
-
-  const mutations = [];
-  await context.route(`**/api/editor/v1/sessions/${sessionId}**`, async (route) => {
-    if (route.request().method() !== "GET") {
-      mutations.push(route.request().url());
-    }
-
-    if (route.request().url().endsWith("/payloads/original")) {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/octet-stream",
-        body: Buffer.from(encrypted)
-      });
-      return;
-    }
-
-    const uploadedRevision = route.request().url().match(/\/payloads\/result\/(\d+)$/);
-    if (route.request().method() === "PUT" && uploadedRevision) {
-      snapshot.state = "result_ready";
-      snapshot.resultRevision = Number(uploadedRevision[1]);
-      snapshot.sequence += 1;
-    }
-
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(snapshot) });
-  });
-
-  return { expiresAt, link: `/editor#s/v1/${linkSeed}`, mutations, snapshot };
-}
-
-async function editCode(page, source) {
-  await switchEditorMode(page, "source");
-  await page.locator("[data-source-editor] .cm-content").click();
-  await page.keyboard.press("ControlOrMeta+A");
-  await page.keyboard.insertText(source);
-}
+import { editCode, mockRemoteWorkspace, persistedDrafts } from "./remote-workspace-support.js";
 
 async function downloadRecovery(page, button) {
   if (!button) {
@@ -97,22 +23,6 @@ async function downloadRecovery(page, button) {
 
   expect(download.suggestedFilename()).toMatch(/^kingdomsx-configs-recovery-\d{2}-\d{2}-\d{4}_\d{2}-\d{2}-\d{2}\.zip$/);
   return unzipSync(await readFile(await download.path()));
-}
-
-async function persistedDrafts(page) {
-  return page.evaluate(() => new Promise((resolve, reject) => {
-    const request = indexedDB.open("kingdomsx-editor");
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const database = request.result;
-      const records = database.transaction("remote-drafts", "readonly").objectStore("remote-drafts").getAll();
-      records.onerror = () => reject(records.error);
-      records.onsuccess = () => {
-        database.close();
-        resolve(records.result);
-      };
-    };
-  }));
 }
 
 test("a timed-out save preserves edits, observes a late acknowledgement, and can be saved again", async ({ context, page }) => {
@@ -192,7 +102,7 @@ test("restores an encrypted Code mode draft after the console link is reopened",
   await expect(recoveryDialog).toHaveAttribute("aria-labelledby", "editor-confirmation-title");
   await expect(recoveryDialog).toHaveAttribute("aria-describedby", "editor-confirmation-message");
   await expect(recoveryDialog.locator("[data-editor-confirmation-title]")).toHaveText("Restore unsaved changes?");
-  await expect(recoveryDialog.locator("[data-editor-confirmation-message]")).toContainText("Unsaved changes from");
+  await expect(recoveryDialog.locator("[data-editor-confirmation-message]")).toContainText("config.yml");
   await expect(recoveryDialog.locator("[data-editor-confirmation-confirm]")).toBeFocused();
 
   const cancelButton = recoveryDialog.locator("[data-editor-confirmation-cancel]");
@@ -265,18 +175,16 @@ test("warns before session expiry and downloads work without saving it to the se
   await page.keyboard.press("ArrowDown");
   await expect(menuBackup).toBeVisible();
   await page.clock.setFixedTime(expiresAt);
-  const expiredDialog = page.locator("[data-editor-session-expired-dialog]");
+  const expiredDialog = page.locator("[data-session-ended-dialog]");
   await expect(expiredDialog).toBeVisible();
-  await expect(expiredDialog.locator("[data-download-recovery]")).toBeFocused();
+  await expect(expiredDialog.getByRole("button", { name: "Copy in-game command" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(expiredDialog).toBeHidden();
-  await expect(save).toHaveAccessibleName(/download backup/i);
+  await expect(save).toHaveAccessibleName("Continue editing");
   await expect(save).toBeEnabled();
   await expect(save).toBeFocused();
-  await expect(menuToggle).toBeHidden();
   await expect(menuToggle).toHaveAttribute("aria-expanded", "false");
   await expect(menuBackup).toBeHidden();
-  await expect(page.locator("[data-editor-save-actions]")).not.toHaveClass(/btn-group/);
 
   await page.locator("[data-preview-yaml]").click();
   const reviewDialog = page.locator("[data-preview-dialog]");
@@ -292,7 +200,7 @@ test("warns before session expiry and downloads work without saving it to the se
   expect(pageErrors).toEqual([]);
 });
 
-test("keeps expired unsaved Code selectable and downloadable while clearing the encrypted browser draft", async ({ context, page }, testInfo) => {
+test("keeps expired unsaved Code selectable and downloadable and holds on to the encrypted browser draft", async ({ context, page }, testInfo) => {
   const now = Date.UTC(2026, 9, 4, 12);
   await page.clock.setFixedTime(now);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -327,33 +235,32 @@ test("keeps expired unsaved Code selectable and downloadable while clearing the 
   const settingsDialog = page.locator("[data-editor-settings-dialog]");
   await expect(settingsDialog).toBeVisible();
   await page.clock.setFixedTime(expiresAt);
-  const expiredDialog = page.locator("[data-editor-session-expired-dialog]");
+  const expiredDialog = page.locator("[data-session-ended-dialog]");
   const code = page.locator("[data-source-editor] .cm-content");
   const save = page.locator(".editor-header-actions [data-save-workspace]");
   await expect(expiredDialog).toBeVisible();
   await expect(expiredDialog).toHaveAccessibleName("Editing session expired");
-  await expect(expiredDialog).toHaveAccessibleDescription("Saving configs directly to your server is no longer possible. Your work is still available in this tab. Download it before closing or refreshing!");
+  await expect(expiredDialog).toHaveAccessibleDescription(/\/k admin editor.*4 hours/);
   const title = await expiredDialog.getByRole("heading").boundingBox();
   const close = await expiredDialog.getByRole("button", { name: "Close", exact: true }).boundingBox();
   expect(title.y + title.height / 2).toBeCloseTo(close.y + close.height / 2, 0);
-  await expect(expiredDialog.locator("[data-download-recovery]")).toBeFocused();
+  await expect(expiredDialog.getByRole("button", { name: "Copy in-game command" })).toBeFocused();
   await expect(settingsDialog).toBeHidden();
   await expect.poll(() => page.locator("dialog[open]").count()).toBe(1);
   await expect(save).toBeEnabled();
   await expect(code).toHaveAttribute("aria-readonly", "true");
   await expect(code).toHaveAttribute("contenteditable", "false");
-  await expect.poll(async () => (await persistedDrafts(page)).length).toBe(0);
+  await expect.poll(async () => (await persistedDrafts(page)).map((record) => record.endsAt)).toEqual([expiresAt]);
   await page.screenshot({ path: testInfo.outputPath("desktop-expired-modal.png"), animations: "disabled" });
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(expiredDialog).toBeInViewport();
-  await expect(expiredDialog.locator("[data-download-recovery]")).toBeInViewport();
-  await expect(expiredDialog).toContainText("/k admin editor");
+  await expect(expiredDialog.getByRole("button", { name: "Copy in-game command" })).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath("mobile-expired-modal.png"), animations: "disabled" });
   await expiredDialog.getByRole("button", { name: "Keep browsing" }).click();
   await expect(expiredDialog).toBeHidden();
   await expect(save).toBeFocused();
-  await expect(save).toHaveAccessibleName(/download backup/i);
+  await expect(save).toHaveAccessibleName("Continue editing");
 
   await code.focus();
   await page.keyboard.press("ControlOrMeta+A");
@@ -383,7 +290,7 @@ test("keeps expired unsaved Code selectable and downloadable while clearing the 
   await expect(code).toHaveAttribute("contenteditable", "false");
   await expect(expiredDialog).toBeHidden();
 
-  const backup = await downloadRecovery(page, save);
+  const backup = await downloadRecovery(page);
   expect(strFromU8(backup["configs/config.yml"])).toBe("enabled: true\n");
   expect(strFromU8(backup["pending-code/config.yml.txt"])).toBe(pendingSource);
   expect(strFromU8(backup["configs/turrets.yml"])).toBe(turretSource);
@@ -393,7 +300,8 @@ test("keeps expired unsaved Code selectable and downloadable while clearing the 
   expect(pageErrors).toEqual([]);
 });
 
-test("downloading from the expiry dialog dismisses it and returns focus to the toolbar backup", async ({ context, page }) => {
+test("asks for a backup before closing when the browser cannot keep unsaved work", async ({ context, page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, "indexedDB", { value: undefined }));
   const now = Date.UTC(2026, 9, 4, 12);
   await page.clock.setFixedTime(now);
   const { expiresAt, link, mutations } = await mockRemoteWorkspace(context, { now });
@@ -401,26 +309,27 @@ test("downloading from the expiry dialog dismisses it and returns focus to the t
   await page.goto(link);
   await acknowledgeExperimentalEditor(page);
   await expect(page.locator("[data-editor-workspace]")).toBeVisible();
+  await editCode(page, "enabled: false\n");
   await page.clock.setFixedTime(expiresAt);
 
-  const expiredDialog = page.locator("[data-editor-session-expired-dialog]");
+  const expiredDialog = page.locator("[data-session-ended-dialog]");
   const save = page.locator(".editor-header-actions [data-save-workspace]");
   await expect(expiredDialog).toBeVisible();
+  await expect(expiredDialog).not.toHaveAccessibleDescription(/4 hours/);
+  await expect(expiredDialog.locator("[data-session-ended-link]")).toBeHidden();
   const backup = await downloadRecovery(page, expiredDialog.locator("[data-download-recovery]"));
-  expect(strFromU8(backup["configs/config.yml"])).toBe("enabled: true\n");
+  expect(strFromU8(backup["pending-code/config.yml.txt"])).toBe("enabled: false\n");
   await expect(expiredDialog).toBeHidden();
   await expect(save).toBeFocused();
-  await expect(save).toBeEnabled();
 
   await page.clock.setFixedTime(expiresAt + 60_000);
-  await switchEditorMode(page, "source");
-  await expect(page.locator("[data-source-workspace]")).toBeVisible();
+  await switchEditorMode(page, "visual");
   await expect(expiredDialog).toBeHidden();
   expect(mutations).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
 
-test("remote toolbar keeps full save and backup labels and hides the caret after expiry", async ({ context, page }, testInfo) => {
+test("remote toolbar fits its save and continue actions at every width", async ({ context, page }, testInfo) => {
   const now = Date.UTC(2026, 9, 4, 12);
   await page.clock.setFixedTime(now);
   const { expiresAt, link } = await mockRemoteWorkspace(context, { now });
@@ -431,10 +340,10 @@ test("remote toolbar keeps full save and backup labels and hides the caret after
   const caret = page.locator("[data-editor-save-menu-toggle]");
   const desktopCaretWidth = (await caret.boundingBox()).width;
 
-  for (const label of ["Save to server", "Download backup"]) {
-    if (label === "Download backup") {
+  for (const label of ["Save to server", "Continue editing"]) {
+    if (label === "Continue editing") {
       await page.clock.setFixedTime(expiresAt);
-      await page.locator("[data-editor-session-expired-dialog]").getByRole("button", { name: "Keep browsing" }).click();
+      await page.locator("[data-session-ended-dialog]").getByRole("button", { name: "Keep browsing" }).click();
     }
 
     for (const width of [1280, 768, 575, 490, 420, 390, 375, 360, 320]) {
@@ -474,24 +383,19 @@ test("remote toolbar keeps full save and backup labels and hides the caret after
       expect(bounds.reviewTop + bounds.reviewHeight / 2).toBeCloseTo(bounds.top + bounds.height / 2, 0);
       const controlsHost = width < 997 ? "[data-editor-sidebar-controls]" : "[data-editor-header-controls]";
       await expect(page.locator(`${controlsHost} [data-editor-controls]`)).toHaveCount(1);
-      if (label === "Save to server") {
-        const caretBounds = await caret.boundingBox();
-        expect(caretBounds.width).toBeCloseTo(desktopCaretWidth, 0);
-        expect(caretBounds.height).toBeCloseTo(bounds.height, 1);
-        expect(caretBounds.y).toBeCloseTo(bounds.top, 1);
-        expect(caretBounds.x).toBeGreaterThanOrEqual(bounds.right - 1);
-        expect(caretBounds.x + caretBounds.width).toBeLessThanOrEqual(width);
-      } else {
-        await expect(caret).toBeHidden();
-        await expect(page.locator("[data-editor-save-actions]")).not.toHaveClass(/btn-group/);
-      }
+      const caretBounds = await caret.boundingBox();
+      expect(caretBounds.width).toBeCloseTo(desktopCaretWidth, 0);
+      expect(caretBounds.height).toBeCloseTo(bounds.height, 1);
+      expect(caretBounds.y).toBeCloseTo(bounds.top, 1);
+      expect(caretBounds.x).toBeGreaterThanOrEqual(bounds.right - 1);
+      expect(caretBounds.x + caretBounds.width).toBeLessThanOrEqual(width);
 
       if (width < 997) {
         expect((bounds.actionsLeft + bounds.actionsRight) / 2).toBeCloseTo(width / 2, 0);
       }
 
-      if (label === "Download backup" && [390, 320].includes(width)) {
-        await page.screenshot({ path: testInfo.outputPath(`backup-toolbar-${width}.png`), animations: "disabled" });
+      if (label === "Continue editing" && [390, 320].includes(width)) {
+        await page.screenshot({ path: testInfo.outputPath(`continue-toolbar-${width}.png`), animations: "disabled" });
       }
     }
   }
@@ -528,7 +432,7 @@ test("expired remote session locks GUI Studio edits while preserving read-only i
   await slotPane.locator(".editor-gui-inspector .editor-switch").first().click();
 
   await page.clock.setFixedTime(expiresAt);
-  await page.locator("[data-editor-session-expired-dialog]").getByRole("button", { name: "Keep browsing" }).click();
+  await page.locator("[data-session-ended-dialog]").getByRole("button", { name: "Keep browsing" }).click();
 
   await expect(slotPane.locator(".editor-gui-inspector input").first()).toBeDisabled();
   await expect(page.locator('[data-gui-tool="paint"]')).toBeDisabled();

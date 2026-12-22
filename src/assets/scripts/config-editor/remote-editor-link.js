@@ -3,22 +3,29 @@ import { deriveRemoteEditorSecrets } from "./remote-session-crypto.js";
 export const REMOTE_EDITOR_SESSION_STORAGE_KEY = "kingdomsx.editor.remote-session.v1";
 const SESSION_LINK = /^#s\/v1\/([A-Za-z0-9_-]{43})$/;
 
+export function isRemoteEditorFragment(fragment) {
+  return fragment.startsWith("#s/") || fragment.startsWith("#session/");
+}
+
+export async function parseRemoteEditorFragment(fragment) {
+  const match = SESSION_LINK.exec(fragment);
+
+  if (!match) {
+    throw new Error("This KingdomsX editor link is invalid or incomplete.");
+  }
+
+  return { seed: match[1], session: { protocol: 1, ...await deriveRemoteEditorSecrets(match[1]) } };
+}
+
 export async function takeRemoteEditorLink({
   location = window.location,
   history = window.history,
   storage = window.sessionStorage
 } = {}) {
-  if (location.hash.startsWith("#s/") || location.hash.startsWith("#session/")) {
+  if (isRemoteEditorFragment(location.hash)) {
     const fragment = location.hash;
     history.replaceState(history.state, "", `${location.pathname}${location.search}`);
-    const match = SESSION_LINK.exec(fragment);
-
-    if (!match) {
-      throw new Error("This KingdomsX editor link is invalid or incomplete.");
-    }
-
-    const seed = match[1];
-    const session = { protocol: 1, ...await deriveRemoteEditorSecrets(seed) };
+    const { seed, session } = await parseRemoteEditorFragment(fragment);
 
     try {
       storage.setItem(REMOTE_EDITOR_SESSION_STORAGE_KEY, JSON.stringify({ protocol: 1, seed }));

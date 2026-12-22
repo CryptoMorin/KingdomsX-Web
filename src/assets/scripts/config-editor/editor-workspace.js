@@ -10,7 +10,6 @@ import {
   exampleWorkspace,
   openWorkspaceArtifact,
   openWorkspaceSelection,
-  restoreRemoteWorkspaceDraft,
   removeWorkspaceSchematic,
   replaceWorkspaceSchematic,
   removeWorkspaceFile,
@@ -21,11 +20,33 @@ import {
   workspaceHasUnexportedChanges,
   workspaceOutpostPageEditable,
   workspaceSchematicEditable,
+  workspaceRecoveryArtifact,
   workspaceSchematicFiles
 } from "./workspace-session.js";
 import { formatDate } from "../site-date.js";
-import { forgetRemoteEditorLink, takeRemoteEditorLink } from "./remote-editor-link.js";
-import { createRemoteDraftRecovery } from "./remote-draft-recovery.js";
+import {
+  forgetRemoteEditorLink,
+  isRemoteEditorFragment,
+  parseRemoteEditorFragment,
+  takeRemoteEditorLink
+} from "./remote-editor-link.js";
+import {
+  announceDraftTaken,
+  createRemoteDraftRecovery,
+  hasWaitingUnsavedWork,
+  onDraftTaken,
+  UNSAVED_WORK_RETENTION_HOURS
+} from "./remote-draft-recovery.js";
+import {
+  applyCarryOver,
+  carryOverFileNames,
+  carryOverPlanIsEmpty,
+  filesWithUnsavedWork,
+  planCarryOver,
+  readUnsavedWork,
+  rebasePendingCode
+} from "./workspace-carry-over.js";
+import { chooseCarryOverSides } from "./carry-over-conflicts.js";
 import { RemoteApplyTimeoutError, RemoteEditorSession } from "./remote-editor-session.js";
 import { confirmEditorAction } from "./editor-confirmation.js";
 import { initialValueForType, renderOptionField } from "./setting-controls.js";
@@ -88,7 +109,8 @@ import { filterSections, firstMatchingFieldPath } from "./view-filter.js";
 import { typeAtPath, unwrapNullable } from "./schema-types.js";
 import { semanticWarnings } from "./semantic-validation.js";
 import { changedSourceLineNumbers, describeChanges } from "./change-review.js";
-import { fileSessionHasChanges } from "./file-session.js";
+import { settingValueElements } from "./setting-value.js";
+import { createFileSession, fileSessionHasChanges } from "./file-session.js";
 import { appendDescriptionText } from "./description-links.js";
 import { miscUpgradeIds, workspaceRelationships } from "./workspace-dependencies.js";
 import { buildTemplatePresentation } from "./template-presentation.js";
@@ -169,6 +191,7 @@ import { KINGDOM_COMMANDS } from "./editor-values.js";
 
 const REMOTE_DRAFT_SAVE_DELAY_MS = 500;
 const SESSION_EXPIRY_WARNINGS = [10, 5, 1];
+const REQUESTED_DRAFT_STORAGE_KEY = "kingdomsx.editor.requested-draft.v1";
 
 const elements = queryWorkspaceElements();
 const state = createWorkspaceState();
@@ -186,9 +209,9 @@ let reviewWarningSequence = 0;
 let reviewWarningCache = null;
 let navigationOpener;
 let remoteDraftSaveTimer = 0;
-let remoteDraftSequence = 0;
 let remoteDraftWrite = Promise.resolve();
 let remoteDraftErrorReported = false;
+let leavingWithKeptWork = false;
 let editorBusy = false;
 let saveOpener = null;
 let sessionExpiryTimer = 0;
@@ -519,7 +542,7 @@ const editorContentNavigation = createEditorContentNavigation({
   currentSection: () => (state.activeWorkspaceView ? "" : state.activeSection),
   canNavigate: () => !state.guiPreviewExpanded && !document.querySelector("dialog[open]"),
   prepareCurrentFile: async () => {
-    if (state.editorMode !== "source" || remoteWorkspaceIssue()?.key === "expired") {
+    if (state.editorMode !== "source" || editorLocked()) {
       return true;
     }
 
@@ -569,7 +592,7 @@ async function loadSourceEditor() {
       })
     ).then((editor) => {
       sourceEditor = editor;
-      editor.setReadOnly(remoteWorkspaceIssue()?.key === "expired");
+      editor.setReadOnly(editorLocked());
       return editor;
     }).catch((error) => {
       sourceEditorPromise = undefined;
@@ -738,19 +761,44 @@ elements.settingsDialog.addEventListener("close", () => {
   focusTarget.focus({ preventScroll: true });
 });
 elements.saveButtons.forEach((button) => button.addEventListener("click", () => {
-  if (button === elements.primarySaveButton && remoteWorkspaceIssue()?.key === "expired") {
-    void downloadRecoveryBackup();
+  const issue = remoteWorkspaceIssue();
+
+  if (button === elements.primarySaveButton && issue?.locksEditor) {
+    if (issue.terminal || state.workMoved) {
+      openSessionEndedDialog();
+    } else {
+      void loadNewerSave();
+    }
+
     return;
   }
 
   void saveCurrentWorkspace();
 }));
 elements.recoveryButtons.forEach((button) => button.addEventListener("click", downloadRecoveryBackup));
-document.querySelectorAll("[data-close-session-expired]").forEach((button) => {
-  button.addEventListener("click", () => elements.expiredDialog.close());
+elements.restoreBackupButton.addEventListener("click", () => {
+  Dropdown.getInstance(elements.saveMenuToggle)?.hide();
+  elements.restoreBackupInput.click();
 });
-elements.expiredDialog.addEventListener("close", () => {
-  if (remoteWorkspaceIssue()?.key === "expired") {
+elements.restoreBackupInput.addEventListener("change", () => {
+  const [file] = elements.restoreBackupInput.files;
+  elements.restoreBackupInput.value = "";
+
+  if (file) {
+    void restoreBackup(file);
+  }
+});
+document.querySelectorAll("[data-close-session-ended]").forEach((button) => {
+  button.addEventListener("click", () => elements.sessionEndedDialog.close());
+});
+elements.sessionEndedLinkForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void openPastedLink();
+});
+// Obfuscated text keeps animating while its preview is in the page
+elements.previewDialog.addEventListener("close", () => elements.previewChanges.replaceChildren());
+elements.sessionEndedDialog.addEventListener("close", () => {
+  if (editorLocked()) {
     elements.primarySaveButton.focus({ preventScroll: true });
   }
 });
@@ -915,17 +963,26 @@ for (const eventName of ["dragleave", "drop"]) {
 dropZone?.addEventListener("drop", (event) => loadSelection(event.dataTransfer.files));
 
 window.addEventListener("beforeunload", (event) => {
-  if (workspaceHasUnexportedChanges(state.workspace) || sourceEditor?.hasDraftChanges() || state.recoveryCodeDraft) {
+  if (!leavingWithKeptWork && hasUnsavedWork()) {
     event.preventDefault();
   }
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") {
-    flushRemoteDraftSave();
-  } else {
+  if (document.visibilityState === "visible") {
     renderSessionExpiry();
   }
+
+  // Saving again on return keeps work in a used tab from reaching its retention limit
+  if (document.visibilityState === "hidden" || remoteWorkspaceIssue()?.terminal) {
+    flushRemoteDraftSave();
+  }
 });
+window.addEventListener("hashchange", () => {
+  if (isRemoteEditorFragment(window.location.hash)) {
+    void openLinkInThisTab(window.location.hash);
+  }
+});
+onDraftTaken(handleDraftTaken);
 window.addEventListener("pagehide", flushRemoteDraftSave);
 window.addEventListener("pagehide", editorContentTransition.cleanup);
 window.addEventListener("pagehide", schematicPreview.cleanup);
@@ -1076,7 +1133,7 @@ async function loadWorkspace(workspace, {
 } = {}) {
   await acknowledgeExperimentalEditor();
 
-  elements.expiredDialog.close();
+  elements.sessionEndedDialog.close();
   Dropdown.getInstance(elements.saveMenuToggle)?.hide();
   state.editorMode = "visual";
   state.navigationDrawerOpen = false;
@@ -1087,6 +1144,7 @@ async function loadWorkspace(workspace, {
   state.remoteIssueKey = "";
   state.remoteExpired = false;
   state.recoveryCodeDraft = null;
+  state.workMoved = false;
   window.clearInterval(sessionExpiryTimer);
   sessionExpiryTimer = 0;
   sessionExpiryWarning = 0;
@@ -1560,7 +1618,7 @@ function renderWorkspace() {
   } else {
     elements.form.replaceChildren();
     stickyGroupHeaders.refresh();
-    renderExpiredWorkspace();
+    renderLockedWorkspace();
   }
 
   scheduleGuiPreviewLauncherUpdate();
@@ -1597,7 +1655,9 @@ function renderSaveAction(archiveDownload = state.workspace?.sourceKind === "zip
   }
 
   const remoteIssue = remoteWorkspaceIssue();
-  const expired = remoteIssue?.key === "expired";
+  const lockedAction = remoteIssue?.locksEditor && !state.saving
+    ? remoteIssue.terminal || state.workMoved ? "Continue editing" : "Load newer save"
+    : "";
   const demo = state.workspace.sourceKind === "example";
   const serverSave = Boolean(state.remoteSession) || demo;
   const saveLabel = state.saving
@@ -1606,20 +1666,26 @@ function renderSaveAction(archiveDownload = state.workspace?.sourceKind === "zip
   const disabled = demo || editorBusy || state.downloadingRecovery || Boolean(state.remoteSession
     && (!workspaceHasUnexportedChanges(state.workspace) || remoteIssue));
 
-  const showBackupMenu = Boolean(state.remoteSession) && !expired;
+  const showBackupMenu = Boolean(state.remoteSession);
   elements.saveActions.classList.toggle("btn-group", showBackupMenu);
   elements.saveMenuToggle.hidden = !showBackupMenu;
   elements.saveMenuToggle.disabled = editorBusy || state.downloadingRecovery;
+  elements.restoreBackupButton.hidden = Boolean(remoteIssue?.locksEditor);
 
   elements.saveButtons.forEach((button) => {
-    const backup = expired && button === elements.primarySaveButton;
-    const label = backup ? "Download backup" : saveLabel;
-    button.querySelector("[data-download-label]").textContent = label;
-    button.disabled = backup ? editorBusy || state.downloadingRecovery : disabled;
+    const action = button === elements.primarySaveButton ? lockedAction : "";
+    const label = action || saveLabel;
+    const [firstWord, ...otherWords] = label.split(" ");
+    // Narrow toolbars only fit the first word
+    button.querySelector("[data-download-label]").replaceChildren(...(action
+      ? [firstWord, element("span", "d-none d-sm-inline", ` ${otherWords.join(" ")}`)]
+      : [label]));
+    button.disabled = action ? editorBusy || state.downloadingRecovery : disabled;
     button.setAttribute("aria-label", state.saving ? "Saving changes to server" : label);
     const icon = button.querySelector("i");
-    icon?.classList.toggle("fa-download", backup || (!state.saving && !serverSave));
-    icon?.classList.toggle("fa-cloud-arrow-up", !backup && !state.saving && serverSave);
+    icon?.classList.toggle("fa-arrow-right", Boolean(action));
+    icon?.classList.toggle("fa-download", !action && !state.saving && !serverSave);
+    icon?.classList.toggle("fa-cloud-arrow-up", !action && !state.saving && serverSave);
     icon?.classList.toggle("fa-circle-notch", state.saving);
     icon?.classList.toggle("fa-spin", state.saving);
   });
@@ -2321,7 +2387,7 @@ async function openWorkspaceSchematic(path) {
   if (state.editorMode === "source") {
     const editor = await loadSourceEditor();
 
-    if (remoteWorkspaceIssue()?.key !== "expired" && !await editor.applyDraft({ announceUnchanged: false })) {
+    if (!editorLocked() && !await editor.applyDraft({ announceUnchanged: false })) {
       return;
     }
 
@@ -2407,7 +2473,7 @@ async function setEditorMode(mode, { focus = false } = {}) {
     setBusy(false);
   }
 
-  if (mode === "visual" && remoteWorkspaceIssue()?.key !== "expired"
+  if (mode === "visual" && !editorLocked()
     && !await editor.applyDraft({ announceUnchanged: false })) {
     return;
   }
@@ -2422,9 +2488,9 @@ async function setEditorMode(mode, { focus = false } = {}) {
 function renderEditorMode({ focus = false } = {}) {
   const sourceMode = state.editorMode === "source";
   const schematicMode = Boolean(state.activeSchematicPath);
-  const expired = remoteWorkspaceIssue()?.key === "expired";
+  const locked = editorLocked();
 
-  sourceEditor?.setReadOnly(expired);
+  sourceEditor?.setReadOnly(locked);
 
   if (sourceMode && !sourceEditor.open(state.session, { focus })) {
     state.editorMode = "visual";
@@ -2432,10 +2498,10 @@ function renderEditorMode({ focus = false } = {}) {
   }
 
   if (!sourceMode) {
-    if (!expired) {
+    if (!locked) {
       sourceEditor?.sync(state.session);
     }
-  } else if (expired && state.recoveryCodeDraft?.fileName === state.session.fileName) {
+  } else if (locked && state.recoveryCodeDraft?.fileName === state.session.fileName) {
     sourceEditor.restoreDraft(state.session, state.recoveryCodeDraft.source);
   }
 
@@ -2595,7 +2661,7 @@ function setGuiPreviewExpanded(expanded, { restoreFocus = true } = {}) {
 
   if (state.session && state.schema?.id === "guis/schema" && !state.activeSchematicPath) {
     renderActiveWorkspaceView(editable);
-    renderExpiredWorkspace();
+    renderLockedWorkspace();
   }
 
   if (expanded) {
@@ -3140,7 +3206,7 @@ function renderActiveSection() {
   elements.formEmpty.hidden = section.visibleFieldCount > 0
     || showStructureControls(section);
   stickyGroupHeaders.refresh();
-  renderExpiredWorkspace();
+  renderLockedWorkspace();
 }
 
 function renderGroup(group, depth) {
@@ -5450,6 +5516,11 @@ async function openPreview() {
         describeChanges(session.document).map((change) => ({ ...change, fileName: session.fileName }))
       )
     ];
+    const messagePaths = new Set(changes.filter((change) => change.messages).map((change) => change.fileName));
+    const [macrosBefore, macrosAfter] = await Promise.all([
+      messageMacrosByPath(messagePaths.size ? originalFiles(workspace) : [], messagePaths),
+      messageMacrosByPath(workspace.files, messagePaths)
+    ]);
     elements.previewChangesEmpty.hidden = changes.length > 0;
     elements.previewChanges.replaceChildren(...changes.map((change) => {
       const card = element("article", "editor-review-change editor-ghost-card rounded-3 p-3");
@@ -5464,7 +5535,9 @@ async function openPreview() {
             : workspace.files.length > 1 ? `${change.fileName} → ${change.path}` : change.path
         )
       );
-      card.append(heading, reviewChangeSummary(change.summary));
+      card.append(heading, change.messages
+        ? reviewMessageChange(change.messages, { before: macrosBefore.get(change.fileName), after: macrosAfter.get(change.fileName) })
+        : reviewChangeSummary(change.summary));
       return card;
     }));
 
@@ -5497,6 +5570,26 @@ async function openPreview() {
   } finally {
     setBusy(false);
   }
+}
+
+function originalFiles(workspace) {
+  return workspace.files.map((session) => session.document.changes.size
+    ? createFileSession(session.fileName, session.document.originalBytes)
+    : session);
+}
+
+function reviewMessageChange({ before, after }, macros) {
+  const comparison = element("div", "d-flex flex-column flex-sm-row gap-3 mt-2");
+
+  for (const [label, value, context] of [["Before", before, macros.before], ["After", after, macros.after]]) {
+    if (value) {
+      const side = element("div", "w-100 min-w-0");
+      side.append(element("span", "editor-subfield-label fw-bold", label), ...settingValueElements(value, context));
+      comparison.append(side);
+    }
+  }
+
+  return comparison;
 }
 
 function reviewChangeSummary(summary) {
@@ -5705,6 +5798,11 @@ async function saveCurrentWorkspace() {
   renderSessionExpiry();
   const remoteIssue = remoteWorkspaceIssue();
 
+  if (remoteIssue?.terminal) {
+    openSessionEndedDialog();
+    return;
+  }
+
   if (remoteIssue) {
     announce(remoteIssue.message, true, remoteIssue.title);
     return;
@@ -5760,7 +5858,7 @@ async function saveCurrentWorkspace() {
       const bytes = new Uint8Array(await artifact.blob.arrayBuffer());
       setSavingProgress("Waiting for your Minecraft server to validate and apply the changes…");
       const revision = await remoteSession.save(bytes, state.workspace.remoteRevision);
-      await clearRemoteDraft(state.draftRecovery, { session: true });
+      await clearRemoteDraft(state.draftRecovery);
       acceptRemoteWorkspaceSave(state.workspace, bytes, revision);
       renderWorkspaceFiles();
       renderStatus();
@@ -5837,7 +5935,9 @@ function renderStatus() {
   const summary = workspaceChangeSummary(state.workspace);
   const remoteIssue = remoteWorkspaceIssue();
 
-  if (remoteIssue) {
+  if (state.workMoved) {
+    elements.changeStatus.textContent = "Changes moved to another tab";
+  } else if (remoteIssue) {
     elements.changeStatus.textContent = remoteIssue.status;
   } else if (summary.changes) {
     elements.changeStatus.textContent = `${pluralize(summary.changes, "change")} in ${pluralize(summary.files, "file")} ready to ${state.remoteSession ? "save" : "download"}`;
@@ -5847,11 +5947,10 @@ function renderStatus() {
     elements.changeStatus.textContent = "No changes yet";
   }
 
-  elements.workspace.inert = Boolean(remoteIssue?.locksEditor && remoteIssue.key !== "expired");
   elements.changeStatus.classList.toggle("has-changes", summary.changes > 0 && !remoteIssue);
   renderSaveAction();
   refreshReviewWarnings();
-  renderExpiredWorkspace();
+  renderLockedWorkspace();
 
   if (!remoteIssue?.locksEditor) {
     scheduleRemoteDraftSave();
@@ -5904,34 +6003,38 @@ function renderSessionExpiry({ warn = true } = {}) {
   }
 
   sessionExpiryWarning = warning;
+  const unsavedAdvice = draftsAreKept()
+    ? `Unsaved changes stay on this device for ${UNSAVED_WORK_RETENTION_HOURS} hours after it ends so you can continue in your next session.`
+    : "Download a backup of anything unsaved.";
+
   showSiteToast({
     container: elements.toastContainer,
     title: "Session expires soon",
-    message: `Your editor session expires within ${warning} ${warning === 1 ? "minute" : "minutes"}. Save finished changes to the server or download a backup of your unsaved work.`,
+    message: `Your editor session expires within ${warning} ${warning === 1 ? "minute" : "minutes"}. Save finished changes to the server. ${unsavedAdvice}`,
     kind: "is-warning",
     delay: 10_000,
     replace: true
   });
 }
 
-function renderExpiredWorkspace() {
-  const expired = remoteWorkspaceIssue()?.key === "expired";
-  elements.sectionActions.inert = expired;
-  elements.outpostPageActions.inert = expired;
-  elements.guiAuthoringBar.inert = expired;
-  elements.guiSoundHost.inert = expired;
+function renderLockedWorkspace() {
+  const locked = editorLocked();
+  elements.sectionActions.inert = locked;
+  elements.outpostPageActions.inert = locked;
+  elements.guiAuthoringBar.inert = locked;
+  elements.guiSoundHost.inert = locked;
   // Custom pickers can create new choices when a readonly input receives focus
-  elements.form.inert = expired;
+  elements.form.inert = locked;
   elements.guiSlotPane.querySelectorAll(".editor-gui-inspector").forEach((node) => {
-    node.inert = expired;
+    node.inert = locked;
   });
-  sourceEditor?.setReadOnly(expired);
+  sourceEditor?.setReadOnly(locked);
 
   [elements.addSchematic, elements.replaceSchematic, elements.removeSchematic].forEach((button) => {
-    button.disabled = expired;
+    button.disabled = locked;
   });
 
-  if (!expired) {
+  if (!locked) {
     return;
   }
 
@@ -5949,6 +6052,11 @@ function lockFormControls(root) {
   });
 }
 
+// The uploaded revision is newer than the workspace until a running save finishes
+function editorLocked() {
+  return !state.saving && Boolean(remoteWorkspaceIssue()?.locksEditor);
+}
+
 function workspaceEditable() {
   return Boolean(!remoteWorkspaceIssue()?.locksEditor && state.session?.document?.editable);
 }
@@ -5963,10 +6071,15 @@ async function downloadRecoveryBackup() {
   renderSaveAction();
 
   try {
-    const codeDraft = state.recoveryCodeDraft ?? sourceEditor?.draftForRecovery() ?? null;
-    await downloadWorkspaceRecovery(state.workspace, codeDraft);
-    elements.expiredDialog.close();
-    announce("Downloaded your work for manual recovery. Nothing was saved to the server.", false, "Backup downloaded");
+    const { manualOnly } = await downloadWorkspaceRecovery(state.workspace, currentCodeDraft());
+    elements.sessionEndedDialog.close();
+    announce(
+      manualOnly
+        ? "This backup is too large for Restore backup. Extract it and copy your changes manually. Nothing was saved to the server."
+        : "Use Restore backup in the save menu of a new session to continue from it. Nothing was saved to the server.",
+      false,
+      "Backup downloaded"
+    );
   } catch (error) {
     announce(`Your backup could not be downloaded: ${error.message}`, true, "Backup unavailable");
   } finally {
@@ -5985,21 +6098,9 @@ function remoteWorkspaceIssue() {
   }
 
   const terminal = {
-    cancelled: {
-      status: "Server session cancelled",
-      message: "This server editor session was cancelled. Ask the server to create a new editor link.",
-      title: "Server session cancelled"
-    },
-    expired: {
-      status: "Server session expired",
-      message: "Your session expired. Your unsaved work is still available in this tab. Download it before closing or refreshing.",
-      title: "Server session expired"
-    },
-    conflicted: {
-      status: "Server files changed",
-      message: "The server files changed outside this editor. Editing has been disabled. Create a new editor link to continue.",
-      title: "Server configs changed"
-    }
+    cancelled: { status: "Server session cancelled", title: "Editing session cancelled" },
+    expired: { status: "Server session expired", title: "Editing session expired" },
+    conflicted: { status: "Server files changed", title: "Server files changed" }
   }[state.remoteExpired ? "expired" : snapshot.state];
 
   if (terminal) {
@@ -6010,7 +6111,7 @@ function remoteWorkspaceIssue() {
     return {
       key: `revision:${snapshot.resultRevision}`,
       status: "Newer server changes available",
-      message: "Another editor saved newer changes. Editing has been disabled. Reopen the server editor link to continue.",
+      message: "Another tab or person saved newer changes. Load them to keep editing with your unsaved changes.",
       title: "Open configs are out of date",
       terminal: false,
       locksEditor: true
@@ -6057,23 +6158,21 @@ function handleRemoteSnapshot(remoteSession) {
     if (state.session) {
       renderWorkspace();
     }
-  }
 
-  if (issue.key === "expired") {
-    elements.expiredDialog.showModal();
-  } else {
-    announce(issue.message, true, issue.title);
-  }
+    const recovery = state.draftRecovery;
+    const stored = flushRemoteDraftSave();
 
-  if (!issue.locksEditor) {
-    return;
+    if (issue.terminal) {
+      // Release drafts left by closed tabs of this session before the original expiry
+      void stored.then(async () => {
+        await recovery?.endSession().catch(() => {});
+        openSessionEndedDialog();
+      });
+    }
   }
-
-  const recovery = state.draftRecovery;
-  state.draftRecovery = null;
-  void clearRemoteDraft(recovery, { session: issue.terminal });
 
   if (!issue.terminal) {
+    announce(issue.message, true, issue.title);
     return;
   }
 
@@ -6123,17 +6222,408 @@ function setSavingProgress(message) {
   elements.changeStatus.textContent = message;
 }
 
-function confirmDraftRecovery(savedAt) {
+function currentCodeDraft() {
+  return state.recoveryCodeDraft ?? sourceEditor?.draftForRecovery() ?? null;
+}
+
+function hasUnsavedWork() {
+  return !state.workMoved && Boolean(workspaceHasUnexportedChanges(state.workspace) || currentCodeDraft());
+}
+
+function draftsAreKept() {
+  return Boolean(state.draftRecovery) && !remoteDraftErrorReported;
+}
+
+function openSessionEndedDialog() {
+  if (!remoteWorkspaceIssue()?.locksEditor) {
+    return;
+  }
+
+  renderSessionEndedDialog();
+
+  if (!elements.sessionEndedDialog.open) {
+    elements.sessionEndedDialog.showModal();
+  }
+}
+
+function renderSessionEndedDialog() {
+  const unsaved = hasUnsavedWork();
+  const kept = draftsAreKept();
+  const keptMessage = `Your unsaved changes will be waiting there. They stay on this device for ${UNSAVED_WORK_RETENTION_HOURS} hours, even if you close this tab.`;
+  const message = !unsaved
+    ? "You have no unsaved changes here."
+    : kept
+      ? keptMessage
+      : "This browser is not keeping your unsaved changes. Download a backup before you close this tab, then restore it from the save menu of the new session.";
+
+  elements.sessionEndedTitle.textContent = state.workMoved ? "Your changes moved to another tab" : remoteWorkspaceIssue().title;
+  elements.sessionEndedMessage.replaceChildren(...(state.workMoved
+    ? ["Keep editing them there. You can close this tab."]
+    : ["Run ", element("code", "cmd text-nowrap", "/k admin editor"), ` in-game and open the new link to keep editing. ${message}`]));
+  elements.sessionEndedLinkDetails.hidden = !unsaved || !kept;
+  elements.sessionEndedBackup.hidden = !unsaved || kept;
+  elements.sessionEndedCopy.classList.toggle("d-none", state.workMoved);
+}
+
+function handleDraftTaken({ draftId, outcome }) {
+  // An editable tab still has its own copy and saves a new draft with the next change
+  if (draftId !== state.draftRecovery?.draftId || !editorLocked()) {
+    return;
+  }
+
+  state.draftRecovery = null;
+  state.workMoved = outcome === "moved";
+  renderStatus();
+  renderSessionEndedDialog();
+}
+
+async function loadNewerSave() {
+  if (editorBusy || state.saving) {
+    return;
+  }
+
+  if (state.remoteSession.link.persistenceAvailable === false) {
+    announce("Open the server editor link again to load the newer save.", true, "Reload unavailable");
+    return;
+  }
+
+  if (await keepWorkForReload()) {
+    window.location.reload();
+  }
+}
+
+async function openPastedLink() {
+  const input = elements.sessionEndedLinkInput;
+  const error = await openLinkInThisTab(input.value.trim().replace(/^[^#]*/, ""));
+  elements.sessionEndedLinkError.textContent = error;
+  elements.sessionEndedLinkError.hidden = !error;
+  input.classList.toggle("is-invalid", Boolean(error));
+
+  if (error) {
+    input.focus();
+  }
+}
+
+async function openLinkInThisTab(fragment) {
+  const address = `${window.location.pathname}${window.location.search}`;
+  window.history.replaceState(window.history.state, "", address);
+  let error = "";
+
+  try {
+    const { session } = await parseRemoteEditorFragment(fragment);
+
+    if (editorBusy || state.saving) {
+      error = "Wait for the editor to finish, then open the link again.";
+    } else if (session.id === state.remoteSession?.link.id) {
+      error = remoteWorkspaceIssue()?.terminal
+        ? "That link belongs to the session that ended. Run /k admin editor for a new one."
+        : "This link is already open in this tab.";
+    } else {
+      if (await keepWorkForReload()) {
+        window.history.replaceState(window.history.state, "", `${address}${fragment}`);
+        window.location.reload();
+      }
+
+      return "";
+    }
+  } catch (invalid) {
+    error = invalid.message;
+  }
+
+  if (!elements.sessionEndedDialog.open) {
+    announce(error, true, "Link not opened");
+  }
+
+  return error;
+}
+
+async function keepWorkForReload() {
+  if (!state.remoteSession || !hasUnsavedWork()) {
+    return true;
+  }
+
+  // Lock editing until the draft finishes saving so no edit escapes the reload
+  setBusy(true, "Saving unsaved changes…");
+  elements.shell.inert = true;
+  sourceEditor?.setReadOnly(true);
+
+  if (!await flushRemoteDraftSave()) {
+    elements.shell.inert = false;
+    sourceEditor?.setReadOnly(editorLocked());
+    setBusy(false);
+    announce("Your unsaved changes could not be kept on this device. Download a backup first.", true, "Changes not kept");
+    return false;
+  }
+
+  try {
+    sessionStorage.setItem(REQUESTED_DRAFT_STORAGE_KEY, state.draftRecovery.draftId);
+  } catch {
+    // Without the id the next page asks before restoring
+  }
+
+  leavingWithKeptWork = true;
+  return true;
+}
+
+function takeRequestedDraftId() {
+  try {
+    const draftId = sessionStorage.getItem(REQUESTED_DRAFT_STORAGE_KEY);
+    sessionStorage.removeItem(REQUESTED_DRAFT_STORAGE_KEY);
+    return draftId;
+  } catch {
+    return null;
+  }
+}
+
+async function offerUnsavedWork(workspace, recovery) {
+  const offer = await findUnsavedWork(workspace, recovery);
+
+  if (!offer) {
+    return null;
+  }
+
+  let accepted = offer.requested && !offer.unfamiliar;
+
+  while (accepted || await confirmUnsavedWork(offer)) {
+    if (await chooseCarryOverSides(offer.plan.conflicts, { macros: await conflictMessageMacros(workspace, offer.plan) })) {
+      const next = await applyCarryOver(workspace, offer.plan);
+
+      if (next.files.some((session) => session.fileName === offer.activePath)) {
+        next.activePath = offer.activePath;
+      }
+
+      return { ...offer, workspace: next };
+    }
+
+    accepted = false;
+  }
+
+  if (offer.unfamiliar) {
+    await recovery.skip(offer.record);
+  } else if (await recovery.remove(offer.record)) {
+    announceDraftTaken(offer.record.draftId, "discarded");
+  }
+
+  return null;
+}
+
+async function findUnsavedWork(workspace, recovery) {
+  const requestedId = takeRequestedDraftId();
+  const records = await recovery.available();
+  let fallback = null;
+  let unreadable = null;
+
+  // Another tab can have newer work than the one this tab reloaded with
+  records.sort((left, right) => Number(right.draftId === requestedId) - Number(left.draftId === requestedId));
+
+  for (const record of records) {
+    let draft;
+
+    try {
+      draft = await recovery.read(record);
+    } catch {
+      await recovery.remove(record);
+      announce("A saved local draft could not be decrypted and was discarded.", true, "Local draft unavailable");
+      continue;
+    }
+
+    const sameSession = record.sessionId === recovery.sessionId;
+    let plan;
+
+    try {
+      plan = planCarryOver(workspace, await readUnsavedWork(draft.archiveBytes));
+    } catch (error) {
+      unreadable ??= error;
+      continue;
+    }
+
+    if (carryOverPlanIsEmpty(plan)) {
+      // Matching contents do not prove that the draft belongs to this server
+      if (sameSession && !plan.skipped.length) {
+        await recovery.remove(record);
+      }
+
+      continue;
+    }
+
+    const offer = {
+      record,
+      plan,
+      sameSession,
+      activePath: draft.activePath,
+      updatedAt: draft.updatedAt,
+      requested: record.draftId === requestedId,
+      unfamiliar: !sameSession && plan.unfamiliar
+    };
+
+    if (offer.requested || !offer.unfamiliar) {
+      return offer;
+    }
+
+    fallback ??= offer;
+  }
+
+  if (!fallback && unreadable) {
+    throw unreadable;
+  }
+
+  return fallback;
+}
+
+async function conflictMessageMacros(workspace, plan) {
+  if (!plan.conflicts.length) {
+    return {};
+  }
+
+  const paths = new Set(plan.conflicts.map((conflict) => conflict.path));
+
+  return {
+    yours: await messageMacrosByPath(filesWithUnsavedWork(workspace, plan), paths),
+    server: await messageMacrosByPath(workspace.files, paths)
+  };
+}
+
+async function messageMacrosByPath(files, paths) {
+  if (!paths.size) {
+    return new Map();
+  }
+
+  const [languageOptions, configOptions] = await Promise.all([
+    defaultOptionsForResource("languages/en.yml"),
+    defaultOptionsForResource("config.yml")
+  ]);
+
+  return new Map(files
+    .filter((session) => paths.has(session.fileName))
+    .map((session) => [session.fileName, messageMacroContext({ files }, session, languageOptions, configOptions)]));
+}
+
+function confirmUnsavedWork({ plan, sameSession, unfamiliar, updatedAt }) {
+  const savedAt = formatDate(updatedAt, { timeSeparator: " " });
+  const files = listFileNames(carryOverFileNames(plan));
+  const message = sameSession
+    ? `Unsaved changes to ${files} from ${savedAt} were found on this device. Restore them, or discard them and open the configs currently running on your Minecraft server.`
+    : `Your last session ended with unsaved changes to ${files} from ${savedAt}. Add them to the current configs from your Minecraft server? Nothing is saved until you choose Save to server.`;
+
   return confirmEditorAction({
-    title: "Restore unsaved changes?",
-    message: `Unsaved changes from ${formatDate(savedAt, { timeSeparator: " " })} were found on this device. Restore them, or discard them and open the configs currently running on your Minecraft server.`,
-    confirmLabel: "Restore draft",
-    cancelLabel: "Use server version",
-    eyebrow: "Unsaved local draft",
+    title: sameSession ? "Restore unsaved changes?" : "Bring over your unsaved changes?",
+    message: [
+      message,
+      unfamiliar ? "Most of these configs differ from the ones you were editing. Check that this link is for the same server." : "",
+      skippedWorkNote(plan)
+    ].filter(Boolean).join("\n\n"),
+    confirmLabel: sameSession ? "Restore draft" : "Bring them over",
+    cancelLabel: sameSession ? "Use server version" : unfamiliar ? "Keep for later" : "Discard changes",
+    eyebrow: sameSession ? "Unsaved local draft" : "Continue editing",
     confirmIcon: "fa-clock-rotate-left",
     dismissible: false,
     focusConfirm: true
   });
+}
+
+function listFileNames(names) {
+  if (names.length > 3) {
+    return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more files`;
+  }
+
+  return [names.slice(0, -1).join(", "), names.at(-1)].filter(Boolean).join(" and ");
+}
+
+function skippedWorkNote(plan) {
+  return plan.skipped.length
+    ? `Changes to ${listFileNames(plan.skipped)} cannot be added in this session.`
+    : "";
+}
+
+async function openPendingCode(pendingCode) {
+  const pending = pendingCode && rebasePendingCode(pendingCode, state.workspace);
+
+  if (!pending) {
+    return false;
+  }
+
+  if (pending.session !== state.session) {
+    await activateWorkspaceFile(pending.session.fileName);
+  }
+
+  const editor = await loadSourceEditor();
+  await setEditorMode("source", { focus: false });
+  editor.restoreDraft(pending.session, pending.source);
+  return Boolean(pending.overlapped);
+}
+
+async function restoreBackup(file) {
+  const workspace = state.workspace;
+
+  if (!workspace || !state.remoteSession || editorBusy || state.saving || editorLocked()) {
+    return;
+  }
+
+  if (sourceEditor?.hasDraftChanges()) {
+    announce("Apply or discard the pending code changes before restoring a backup.", true, "Code changes pending");
+    return;
+  }
+
+  // Edits made while the backup loads would be lost
+  setBusy(true, "Restoring backup…");
+  elements.shell.inert = true;
+
+  try {
+    const plan = planCarryOver(workspace, await readUnsavedWork(new Uint8Array(await file.arrayBuffer())));
+
+    if (carryOverPlanIsEmpty(plan)) {
+      announce(skippedWorkNote(plan) || "The open configs already contain everything from this backup.", false, "Nothing to restore");
+      return;
+    }
+
+    if (plan.unfamiliar && !await confirmEditorAction({
+      title: "Restore this backup here?",
+      message: "Most of these configs differ from the ones in the backup. Check that it was made for the same server.",
+      confirmLabel: "Restore anyway",
+      eyebrow: "Different configs"
+    })) {
+      return;
+    }
+
+    if (!await chooseCarryOverSides(plan.conflicts, {
+      yours: "In the backup",
+      current: "In the open configs",
+      macros: await conflictMessageMacros(workspace, plan)
+    })) {
+      return;
+    }
+
+    const next = await applyCarryOver(workspace, plan);
+
+    if (editorLocked()) {
+      return;
+    }
+
+    await loadWorkspace(next, {
+      remoteSession: state.remoteSession,
+      draftRecovery: state.draftRecovery,
+      announceOpen: false
+    });
+    const codeOverlapped = await openPendingCode(plan.pendingCode);
+    const overlapNote = codeOverlapped ? " Some server changes overlapped your pending code. Check it before applying." : "";
+    announce(`Restored changes to ${listFileNames(carryOverFileNames(plan))}. ${skippedWorkNote(plan)}${overlapNote}`.trim(), false, "Backup restored");
+  } catch (error) {
+    announce(`This backup could not be restored: ${error.message}`, true, "Backup not restored");
+  } finally {
+    elements.shell.inert = false;
+    setBusy(false);
+    elements.saveMenuToggle.focus({ preventScroll: true });
+    handleRemoteSnapshot(state.remoteSession);
+  }
+}
+
+async function announceWaitingWork(reason = "") {
+  const waiting = await hasWaitingUnsavedWork().catch(() => false);
+  const message = waiting ? "Run /k admin editor in-game and open the new link to continue with your unsaved changes." : "";
+
+  if (reason || message) {
+    announce([reason, message].filter(Boolean).join(" "), Boolean(reason), reason ? undefined : "Unsaved changes are waiting");
+  }
 }
 
 async function openRemoteWorkspace() {
@@ -6149,6 +6639,7 @@ async function openRemoteWorkspace() {
 
   if (!link) {
     finishRemoteSessionBootstrap();
+    await announceWaitingWork();
     return;
   }
 
@@ -6165,54 +6656,32 @@ async function openRemoteWorkspace() {
     announce("Opening encrypted configs from your KingdomsX server…", false, "Opening server configs");
     setBusy(true, "Opening encrypted server configs…");
     const artifact = await remoteSession.open();
-    let workspace = await openWorkspaceArtifact(artifact);
-    let draft = null;
+    const workspace = await openWorkspaceArtifact(artifact);
+    let restored = null;
+    let draftError = null;
 
     try {
-      draft = await draftRecovery?.load({
-        remoteRevision: artifact.remoteRevision,
-        expiresAt: remoteSession.snapshot?.expiresAt
-      });
+      restored = draftRecovery && await offerUnsavedWork(workspace, draftRecovery);
     } catch (error) {
-      announce(error.message, true, "Local draft unavailable");
+      draftError = error;
     }
 
-    if (draft) {
-      const restore = await confirmDraftRecovery(draft.updatedAt);
+    await loadWorkspace(restored?.workspace ?? workspace, { remoteSession, draftRecovery });
+    let codeOverlapped = false;
 
-      if (restore) {
-        try {
-          workspace = await restoreRemoteWorkspaceDraft(workspace, {
-            name: draft.archiveName,
-            bytes: draft.archiveBytes
-          });
-          if (workspace.files.some((session) => session.fileName === draft.activePath)) {
-            workspace.activePath = draft.activePath;
-          }
-        } catch (error) {
-          await clearRemoteDraft(draftRecovery);
-          draft = null;
-          announce(`The local draft could not be restored: ${error.message}`, true, "Local draft discarded");
+    if (restored) {
+      codeOverlapped = await openPendingCode(restored.plan.pendingCode);
+
+      // Only drop the earlier copy once this session has stored the work itself
+      if (await flushRemoteDraftSave()) {
+        // Skipped changes stay available for the next session
+        const updated = await (restored.plan.skipped.length
+          ? draftRecovery.skip(restored.record)
+          : draftRecovery.remove(restored.record));
+
+        if (updated) {
+          announceDraftTaken(restored.record.draftId, "moved");
         }
-      } else {
-        await clearRemoteDraft(draftRecovery);
-        draft = null;
-      }
-    }
-
-    await loadWorkspace(workspace, { remoteSession, draftRecovery });
-
-    if (draft?.codeDraft) {
-      const session = workspace.files.find((candidate) => candidate.fileName === draft.codeDraft.fileName);
-
-      if (session) {
-        if (session !== state.session) {
-          await activateWorkspaceFile(session.fileName);
-        }
-
-        const editor = await loadSourceEditor();
-        await setEditorMode("source", { focus: false });
-        editor.restoreDraft(session, draft.codeDraft.source);
       }
     }
 
@@ -6222,29 +6691,33 @@ async function openRemoteWorkspace() {
         true,
         "Reload recovery unavailable"
       );
-    } else {
+    } else if (draftError) {
+      announce(`The server configs opened without your unsaved changes: ${draftError.message}`, true, "Local draft unavailable");
+    } else if (restored) {
+      const overlapNote = codeOverlapped ? " Some server changes overlapped your pending code. Check it before applying." : "";
       announce(
-        draft
-          ? "Restored unsaved configs from this device."
-          : "Opened encrypted configs from your KingdomsX server.",
+        `Your changes to ${listFileNames(carryOverFileNames(restored.plan))} are ready to review and save.${overlapNote}`,
         false,
-        draft ? "Local draft restored" : "Server configs opened"
+        "Unsaved changes restored"
       );
+    } else {
+      announce("Opened encrypted configs from your KingdomsX server.", false, "Server configs opened");
     }
   } catch (error) {
     remoteSession.close();
 
     if ([404, 410].includes(error?.status)
       || ["cancelled", "expired", "conflicted"].includes(remoteSession.snapshot?.state)) {
-      await clearRemoteDraft(draftRecovery, { session: true });
+      await draftRecovery?.endSession().catch(() => {});
       forgetRemoteEditorLink();
     }
 
-    announce(error.message, true);
+    await announceWaitingWork(error.message);
   } finally {
     setBusy(false);
     finishRemoteSessionBootstrap();
     renderSessionExpiry();
+    handleRemoteSnapshot(remoteSession);
   }
 }
 
@@ -6258,85 +6731,73 @@ function scheduleRemoteDraftSave() {
   }
 
   window.clearTimeout(remoteDraftSaveTimer);
-  const sequence = ++remoteDraftSequence;
-  remoteDraftSaveTimer = window.setTimeout(() => queueRemoteDraftSave(sequence), REMOTE_DRAFT_SAVE_DELAY_MS);
+  remoteDraftSaveTimer = window.setTimeout(queueRemoteDraftSave, REMOTE_DRAFT_SAVE_DELAY_MS);
 }
 
-function flushRemoteDraftSave() {
+async function flushRemoteDraftSave() {
   if (!state.draftRecovery || !state.remoteSession || !state.workspace) {
-    return;
+    return false;
   }
 
   window.clearTimeout(remoteDraftSaveTimer);
-  queueRemoteDraftSave(remoteDraftSequence);
+  return queueRemoteDraftSave();
 }
 
-function queueRemoteDraftSave(sequence) {
-  remoteDraftWrite = remoteDraftWrite
-    .catch(() => {})
-    .then(() => persistRemoteDraft(sequence))
-    .catch((error) => {
-      if (remoteDraftErrorReported) {
-        return;
-      }
-
+function queueRemoteDraftSave() {
+  const write = remoteDraftWrite.then(persistRemoteDraft).catch((error) => {
+    if (!remoteDraftErrorReported) {
       remoteDraftErrorReported = true;
       announce(`Local draft recovery is unavailable: ${error.message}`, true, "Draft recovery unavailable");
-    });
-  return remoteDraftWrite;
+    }
+
+    return false;
+  });
+  remoteDraftWrite = write;
+  return write;
 }
 
-async function persistRemoteDraft(sequence) {
+async function persistRemoteDraft() {
   const recovery = state.draftRecovery;
   const remoteSession = state.remoteSession;
   const workspace = state.workspace;
 
   if (!recovery || !remoteSession || !workspace) {
-    return;
+    return false;
   }
 
-  const codeDraft = sourceEditor?.draftForRecovery() ?? null;
-
-  if (!workspaceHasUnexportedChanges(workspace) && !codeDraft) {
+  if (!hasUnsavedWork()) {
     await recovery.clear();
-    return;
+    return true;
   }
 
-  const artifact = await workspaceDownloadArtifact(workspace);
+  const artifact = await workspaceRecoveryArtifact(workspace, currentCodeDraft(), { checkLimits: true });
   const archiveBytes = new Uint8Array(await artifact.blob.arrayBuffer());
 
-  if (sequence !== remoteDraftSequence
-    || recovery !== state.draftRecovery
-    || remoteSession !== state.remoteSession
-    || workspace !== state.workspace) {
-    return;
+  if (recovery !== state.draftRecovery || workspace !== state.workspace) {
+    return false;
   }
 
   await recovery.save({
-    remoteRevision: workspace.remoteRevision,
-    expiresAt: remoteSession.snapshot?.expiresAt,
-    archiveName: artifact.name,
+    expiresAt: remoteSession.snapshot.expiresAt,
+    ended: Boolean(remoteWorkspaceIssue()?.terminal),
     archiveBytes,
-    activePath: state.session?.fileName,
-    editorMode: state.editorMode,
-    codeDraft
+    activePath: state.session?.fileName
   });
   remoteDraftErrorReported = false;
+  return true;
 }
 
-async function clearRemoteDraft(recovery, { session = false } = {}) {
+async function clearRemoteDraft(recovery) {
   if (!recovery) {
     return;
   }
 
   window.clearTimeout(remoteDraftSaveTimer);
-  remoteDraftSequence += 1;
+  const removal = remoteDraftWrite.then(() => recovery.clear());
+  remoteDraftWrite = removal.catch(() => {});
 
   try {
-    remoteDraftWrite = remoteDraftWrite
-      .catch(() => {})
-      .then(() => session ? recovery.clearSession() : recovery.clear());
-    await remoteDraftWrite;
+    await removal;
   } catch (error) {
     if (!remoteDraftErrorReported) {
       remoteDraftErrorReported = true;

@@ -1,6 +1,6 @@
 import { unzipSync, zipSync } from "fflate";
 import { describe, expect, it, vi } from "vitest";
-import { replaceDocumentValue } from "./yaml-source.js";
+import { replaceDocumentSource, replaceDocumentValue } from "./yaml-source.js";
 import { sha256Hex } from "./remote-session-crypto.js";
 import { customYamlWarnings } from "./kingdoms-yaml-validation.js";
 import { workspaceRelationships } from "./workspace-dependencies.js";
@@ -13,7 +13,6 @@ import {
   openWorkspaceArtifact,
   openWorkspaceSelection,
   replaceWorkspaceSchematic,
-  restoreRemoteWorkspaceDraft,
   removeWorkspaceSchematic,
   removeWorkspaceFile,
   renameWorkspaceFile,
@@ -352,43 +351,6 @@ describe("config files and ZIPs", () => {
 
     replaceDocumentValue(activeSession(workspace).document, ["enabled"], "true");
     expect(workspaceChangeSummary(workspace)).toEqual({ files: 1, changes: 1 });
-  });
-
-  it("restores a local draft as unsaved changes over the server version", async () => {
-    const originalZip = await remoteArchive({
-      yaml: {
-        "config.yml": encoder.encode("enabled: true\n"),
-        "guis/en/structures/outpost/1.yml": encoder.encode("title: First\n")
-      },
-      outpostPageDirectories: ["guis/en/structures/outpost"]
-    });
-    const baseline = await openWorkspaceArtifact({
-      name: "server-configs.zip",
-      bytes: originalZip,
-      remoteProtocol: 1,
-      remoteRevision: 0
-    });
-    replaceDocumentValue(selectWorkspaceFile(baseline, "config.yml").document, ["enabled"], "false");
-    createWorkspaceFile(baseline, "guis/en/structures/outpost/2.yml", "title: Second\n");
-    const draftArtifact = await workspaceDownloadArtifact(baseline);
-
-    const freshBaseline = await openWorkspaceArtifact({
-      name: "server-configs.zip",
-      bytes: originalZip,
-      remoteProtocol: 1,
-      remoteRevision: 0
-    });
-    const restored = await restoreRemoteWorkspaceDraft(freshBaseline, {
-      name: draftArtifact.name,
-      bytes: new Uint8Array(await draftArtifact.blob.arrayBuffer())
-    });
-
-    expect(restored.remoteRevision).toBe(0);
-    expect(workspaceChangeSummary(restored)).toEqual({ files: 2, changes: 2 });
-    expect(restored.files.find((session) => session.fileName.endsWith("/2.yml"))?.created).toBe(true);
-    const output = unzipSync(new Uint8Array(await (await workspaceDownloadArtifact(restored)).blob.arrayBuffer()));
-    expect(decoder.decode(output["config.yml"])).toBe("enabled: false\n");
-    expect(decoder.decode(output["guis/en/structures/outpost/2.yml"])).toBe("title: Second\n");
   });
 
   it("names recovery downloads with the current local date and time", async () => {
@@ -832,6 +794,23 @@ describe("config files and ZIPs", () => {
     await expect(openWorkspaceSelection([new File(["hello"], "notes.txt")])).rejects.toThrow("not a .yml");
     const oversized = new File([new Uint8Array(10 * 1024 * 1024 + 1)], "large.yml");
     await expect(openWorkspaceSelection([oversized])).rejects.toThrow("10 MiB");
+  });
+
+  it("checks recovery limits for configs without restricting pending code or manual backups", async () => {
+    const workspace = await openWorkspaceSelection([new File(["enabled: true\n"], "config.yml")]);
+    const oversized = "x".repeat(10 * 1024 * 1024 + 1);
+
+    await expect(workspaceRecoveryArtifact(workspace, { fileName: "config.yml", source: oversized }, { checkLimits: true }))
+      .resolves.toBeTruthy();
+
+    replaceDocumentSource(selectWorkspaceFile(workspace, "config.yml").document, `value: '${oversized}'\n`);
+    await expect(workspaceRecoveryArtifact(workspace, null, { checkLimits: true }))
+      .rejects.toThrow("configs/config.yml is larger than the 10 MiB per-file limit.");
+    const manual = await workspaceRecoveryArtifact(workspace);
+    expect(manual.manualOnly).toBe(true);
+    const readme = decoder.decode(unzipSync(new Uint8Array(await manual.blob.arrayBuffer()))["README.txt"]);
+    expect(readme).toContain("too large for Restore backup");
+    expect(readme).not.toContain("choose Restore backup");
   });
 
   it("updates both session.fileName and session.document.name on rename", async () => {

@@ -237,6 +237,17 @@ html[data-editor-session-pending] [data-editor-session-loading] {
   font-size: 0.95rem;
 }
 
+.editor-session-command.btn-site-sm {
+  --copy-success-font-size: 0.75rem;
+  --copy-success-letter-spacing: 0.04em;
+  --copy-icon-padding-left: 0.625rem;
+  --copy-icon-font-size: 0.85rem;
+}
+
+.editor-session-command.btn-site-sm code {
+  font-size: inherit;
+}
+
 .editor-empty-file-icon {
   place-items: center;
   width: 4.25rem;

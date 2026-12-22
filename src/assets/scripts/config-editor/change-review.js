@@ -1,5 +1,6 @@
 import { labelForKey } from "./schema-options.js";
 import { parseAnchorName, parseAliasName } from "./kingdoms-yaml.js";
+import { readSettingValue } from "./setting-value.js";
 import { parseSimpleLiteral, pathKey } from "./yaml-source.js";
 
 export function describeChanges(document) {
@@ -63,7 +64,7 @@ function describeChange(change) {
   const next = displayValue(change.nextSource);
 
   if (change.kind === "added") {
-    return { kind: "Added", path, summary: ["Added with ", inlineValue(next), "."] };
+    return { kind: "Added", path, summary: ["Added with ", inlineValue(next), "."], messages: changedMessages(change) };
   }
 
   if (change.kind === "removed") {
@@ -150,8 +151,23 @@ function describeChange(change) {
   return {
     kind: "Changed",
     path,
-    summary: ["Changed from ", inlineValue(previous), " to ", inlineValue(next), "."]
+    summary: ["Changed from ", inlineValue(previous), " to ", inlineValue(next), "."],
+    messages: changedMessages(change)
   };
+}
+
+function changedMessages({ kind, previousSource, nextSource }) {
+  const before = kind === "added" ? null : readSettingValue(String(previousSource ?? ""));
+  const after = readSettingValue(String(nextSource ?? ""));
+
+  if (!before?.message && !after.message) {
+    return null;
+  }
+
+  // Two block styles can read the same and only differ in their source
+  return before?.text === after.text
+    ? { before: { ...before, text: previousSource }, after: { ...after, text: nextSource } }
+    : { before, after };
 }
 
 function inlineValue(value) {

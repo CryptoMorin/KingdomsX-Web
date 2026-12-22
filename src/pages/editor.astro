@@ -183,7 +183,15 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
                     <span class="editor-control-hint">Downloads a backup without saving to the server.</span>
                   </span>
                 </button>
+                <button class="dropdown-item editor-more-actions-item d-grid w-100 border-0 text-start" type="button" data-restore-backup>
+                  <span class="editor-more-actions-icon d-grid" aria-hidden="true"><i class="fa-solid fa-clock-rotate-left"></i></span>
+                  <span class="editor-more-actions-copy d-grid">
+                    <span class="editor-more-actions-title fw-bold">Restore backup</span>
+                    <span class="editor-control-hint">Adds the changes from a downloaded backup to these configs.</span>
+                  </span>
+                </button>
               </div>
+              <input type="file" accept=".zip,application/zip" tabindex="-1" aria-label="Backup to restore" data-restore-backup-input hidden />
             </div>
           </div>
         </div>
@@ -641,7 +649,7 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
   </main>
 
   <dialog class="editor-dialog editor-dialog--form surface-panel site-modal-surface p-0" aria-labelledby="editor-experimental-title" aria-describedby="editor-experimental-message" closedby="none" data-editor-experimental-dialog>
-    <div class="editor-dialog-header site-modal-header">
+    <div class="site-modal-header">
       <span class="editor-eyebrow">Warning</span>
       <h2 class="mb-0 mt-1" id="editor-experimental-title">Before you begin...</h2>
     </div>
@@ -656,7 +664,7 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
 
   <dialog class="editor-dialog editor-dialog--scrollable editor-palette-dialog surface-panel site-modal-surface p-0" aria-labelledby="editor-palette-title" data-command-palette-dialog>
     <div class="editor-palette-shell d-grid min-w-0 min-h-0">
-      <div class="editor-dialog-header site-modal-header d-grid gap-2">
+      <div class="site-modal-header d-grid gap-2">
         <div class="d-flex align-items-center justify-content-between gap-2">
           <h2 class="mb-0" id="editor-palette-title">Search</h2>
           <button class="editor-icon-button editor-interactive-surface site-modal-close d-inline-grid flex-shrink-0" type="button" data-close-command-palette aria-label="Close search">
@@ -695,7 +703,7 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
 
   <dialog class="editor-dialog editor-settings-dialog surface-panel site-modal-surface p-0" aria-labelledby="editor-settings-title" data-editor-settings-dialog>
     <form data-editor-settings-form>
-      <div class="editor-dialog-header site-modal-header d-flex align-items-start justify-content-between gap-3">
+      <div class="site-modal-header d-flex align-items-start justify-content-between gap-3">
         <div>
           <span class="editor-eyebrow">Editor settings</span>
           <h2 class="mb-1 mt-1" id="editor-settings-title">Display and accessibility</h2>
@@ -758,7 +766,7 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
   </dialog>
 
   <dialog class="editor-dialog editor-dialog--scrollable editor-preview-dialog surface-panel site-modal-surface p-0" aria-labelledby="editor-preview-title" data-preview-dialog>
-    <div class="editor-dialog-header site-modal-header d-flex align-items-start justify-content-between gap-3">
+    <div class="site-modal-header d-flex align-items-start justify-content-between gap-3">
       <div class="min-w-0">
         <span class="editor-eyebrow" data-review-eyebrow>Review before download</span>
         <h2 class="mb-0 mt-1 text-truncate" id="editor-preview-title" data-preview-name>config.yml</h2>
@@ -796,15 +804,15 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
 
   <dialog class="editor-dialog editor-dialog--form surface-panel site-modal-surface p-0" aria-labelledby="editor-add-schematic-title" data-add-schematic-dialog>
     <form data-add-schematic-form>
-      <div class="editor-dialog-header site-modal-header d-flex align-items-start justify-content-between gap-3">
+      <div class="site-modal-header d-flex align-items-start justify-content-between gap-3">
         <div>
           <span class="editor-eyebrow">Building schematic</span>
-          <h2 class="mb-1 mt-1" id="editor-add-schematic-title">Add a level schematic</h2>
-          <p class="mb-0" data-add-schematic-description>The new schematic is used from its starting level until the next numbered schematic.</p>
+          <h2 class="mb-0 mt-1" id="editor-add-schematic-title">Add a level schematic</h2>
         </div>
         <button class="editor-icon-button editor-interactive-surface site-modal-close d-inline-grid flex-shrink-0 ms-auto" type="button" data-close-add-schematic aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="site-modal-body">
+        <p class="editor-confirmation-message mb-3" data-add-schematic-description>The new schematic is used from its starting level until the next numbered schematic.</p>
         <div class="form-floating editor-floating">
           <input class="form-control editor-input" id="editor-schematic-level" type="number" min="1" step="1" inputmode="numeric" placeholder="Starting level" data-add-schematic-level required />
           <label for="editor-schematic-level">Starting level</label>
@@ -825,15 +833,15 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
 
   <dialog class="editor-dialog editor-dialog--form editor-mapping-dialog surface-panel site-modal-surface p-0" aria-labelledby="editor-mapping-title" data-mapping-dialog>
     <form data-mapping-form>
-      <div class="editor-dialog-header site-modal-header d-flex align-items-start justify-content-between gap-3">
+      <div class="site-modal-header d-flex align-items-start justify-content-between gap-3">
         <div>
           <span class="editor-eyebrow" data-mapping-eyebrow>Custom entry</span>
-          <h2 class="mb-1 mt-1" id="editor-mapping-title" data-mapping-title>Add a custom item</h2>
-          <p class="mb-0" data-mapping-description><span data-mapping-description-copy>Create a named item inside </span><strong data-mapping-parent></strong>.</p>
+          <h2 class="mb-0 mt-1" id="editor-mapping-title" data-mapping-title>Add a custom item</h2>
         </div>
         <button class="editor-icon-button editor-interactive-surface site-modal-close d-inline-grid flex-shrink-0 ms-auto" type="button" data-close-mapping aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="site-modal-body">
+        <p class="editor-confirmation-message mb-3" data-mapping-description><span data-mapping-description-copy>Create a named item inside </span><strong data-mapping-parent></strong>.</p>
         <div class="form-floating editor-floating">
           <input class="form-control editor-input" id="editor-mapping-key" type="text" autocomplete="off" placeholder="New entry" data-mapping-key required />
           <label for="editor-mapping-key" data-mapping-key-label>Entry name</label>
@@ -863,15 +871,15 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
 
   <dialog class="editor-dialog editor-dialog--form editor-anchor-dialog surface-panel site-modal-surface p-0" aria-labelledby="editor-anchor-title" data-anchor-dialog>
     <form data-anchor-form>
-      <div class="editor-dialog-header site-modal-header d-flex align-items-start justify-content-between gap-3">
+      <div class="site-modal-header d-flex align-items-start justify-content-between gap-3">
         <div>
           <span class="editor-eyebrow" data-anchor-eyebrow>Create shared value</span>
-          <h2 class="mb-1 mt-1" id="editor-anchor-title"><span data-anchor-heading-prefix>Share: </span><span data-anchor-target></span><span data-anchor-heading-suffix></span></h2>
-          <p class="mb-0" data-anchor-description>Name this value so other settings in this file can use it. Changing the shared value updates every linked setting.</p>
+          <h2 class="mb-0 mt-1" id="editor-anchor-title"><span data-anchor-heading-prefix>Share: </span><span data-anchor-target></span><span data-anchor-heading-suffix></span></h2>
         </div>
         <button class="editor-icon-button editor-interactive-surface site-modal-close d-inline-grid flex-shrink-0 ms-auto" type="button" data-close-anchor aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="site-modal-body">
+        <p class="editor-confirmation-message mb-3" data-anchor-description>Name this value so other settings in this file can use it. Changing the shared value updates every linked setting.</p>
         <div class="form-floating editor-floating">
           <input class="form-control editor-input editor-input--code" id="editor-anchor-name" type="text" autocomplete="off" placeholder="Shared value name" pattern="[A-Za-z0-9_\-]+" data-anchor-name required />
           <label for="editor-anchor-name" data-anchor-name-label>Shared value name</label>
@@ -887,15 +895,15 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
 
   <dialog class="editor-dialog editor-dialog--form editor-use-saved-dialog surface-panel site-modal-surface p-0" aria-labelledby="editor-use-saved-title" data-use-saved-dialog>
     <form data-use-saved-form>
-      <div class="editor-dialog-header site-modal-header d-flex align-items-start justify-content-between gap-3">
+      <div class="site-modal-header d-flex align-items-start justify-content-between gap-3">
         <div>
           <span class="editor-eyebrow">Link to shared value</span>
-          <h2 class="mb-1 mt-1" id="editor-use-saved-title">Link <span data-use-saved-target></span></h2>
-          <p class="mb-0">Choose a shared value from earlier in this file. This setting will use that value until you unlink it.</p>
+          <h2 class="mb-0 mt-1" id="editor-use-saved-title">Link <span data-use-saved-target></span></h2>
         </div>
         <button class="editor-icon-button editor-interactive-surface site-modal-close d-inline-grid flex-shrink-0 ms-auto" type="button" data-close-use-saved aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="site-modal-body">
+        <p class="editor-confirmation-message mb-3">Choose a shared value from earlier in this file. This setting will use that value until you unlink it.</p>
         <div class="form-floating editor-floating">
           <select class="form-select editor-input editor-input--code" id="editor-use-saved-name" data-use-saved-name required></select>
           <label for="editor-use-saved-name">Shared value</label>
@@ -911,15 +919,15 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
 
   <dialog class="editor-dialog editor-dialog--form editor-annotation-dialog surface-panel site-modal-surface p-0" aria-labelledby="editor-annotation-title" data-annotation-dialog>
     <form data-annotation-form>
-      <div class="editor-dialog-header site-modal-header d-flex align-items-start justify-content-between gap-3">
+      <div class="site-modal-header d-flex align-items-start justify-content-between gap-3">
         <div>
           <span class="editor-eyebrow">Inheritance rules</span>
-          <h2 class="mb-1 mt-1" id="editor-annotation-title">Control how <span data-annotation-target></span> is inherited</h2>
-          <p class="mb-0">These rules affect parent-template imports and GUI synchronization. They do not link settings together.</p>
+          <h2 class="mb-0 mt-1" id="editor-annotation-title">Control how <span data-annotation-target></span> is inherited</h2>
         </div>
         <button class="editor-icon-button editor-interactive-surface site-modal-close d-inline-grid flex-shrink-0 ms-auto" type="button" data-close-annotation aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="site-modal-body d-grid gap-2">
+        <p class="editor-confirmation-message mb-2">These rules affect parent-template imports and GUI synchronization. They do not link settings together.</p>
         <label class="editor-policy-option rounded-3 p-3 d-flex align-items-start gap-3">
           <input class="form-check-input flex-shrink-0" type="checkbox" value="final" data-annotation-policy />
           <span><strong class="d-block">Final</strong><span class="editor-control-hint">A parent config cannot replace this value.</span></span>
@@ -941,7 +949,7 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
   </dialog>
 
   <dialog class="editor-dialog editor-dialog--form editor-dialog--scrollable editor-confirmation-dialog surface-panel site-modal-surface p-0" aria-labelledby="editor-confirmation-title" aria-describedby="editor-confirmation-message" data-editor-confirmation-dialog>
-    <div class="editor-dialog-header site-modal-header">
+    <div class="site-modal-header">
       <span class="editor-eyebrow" data-editor-confirmation-eyebrow>Unsaved local draft</span>
       <h2 class="mb-1 mt-1" id="editor-confirmation-title" data-editor-confirmation-title>Restore unsaved changes?</h2>
     </div>
@@ -954,19 +962,54 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
     </form>
   </dialog>
 
-  <dialog class="editor-dialog editor-dialog--form surface-panel site-modal-surface p-0" aria-labelledby="editor-session-expired-title" aria-describedby="editor-session-expired-message" data-editor-session-expired-dialog>
-    <div class="editor-dialog-header site-modal-header d-flex align-items-center gap-3">
-      <h2 class="mb-0" id="editor-session-expired-title">Editing session expired</h2>
-      <button class="site-modal-close d-inline-grid flex-shrink-0 ms-auto" type="button" data-close-session-expired aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+  <dialog class="editor-dialog editor-dialog--form surface-panel site-modal-surface p-0" aria-labelledby="editor-session-ended-title" aria-describedby="editor-session-ended-message" data-session-ended-dialog>
+    <div class="site-modal-header d-flex align-items-center gap-3">
+      <h2 class="mb-0" id="editor-session-ended-title" data-session-ended-title>Editing session expired</h2>
+      <button class="site-modal-close d-inline-grid flex-shrink-0 ms-auto" type="button" data-close-session-ended aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
     <div class="site-modal-body">
-      <p class="editor-confirmation-message mb-3" id="editor-session-expired-message">Saving configs directly to your server is no longer possible. Your work is still available in this tab. Download it before closing or refreshing!</p>
-      <p class="editor-dialog-hint mb-0">Run <code>/k admin editor</code> for a fresh link to the current server files. Use your backup to recover your changes manually. It will not be applied automatically.</p>
+      <p class="editor-confirmation-message mb-0" id="editor-session-ended-message" data-session-ended-message></p>
+      <details class="editor-dialog-hint editor-details-disclosure mt-3" data-session-ended-link>
+        <summary> New link opened in another browser?</summary>
+        <form class="mt-2" data-session-ended-link-form>
+          <p class="mb-2">Unsaved changes stay in this browser. Paste the new link here to continue in this tab.</p>
+          <div class="d-flex flex-column flex-sm-row gap-2">
+            <input class="form-control editor-input" type="text" aria-label="New editor link" aria-describedby="editor-session-ended-link-error" placeholder="Paste the new editor link" autocomplete="off" spellcheck="false" required data-session-ended-link-input />
+            <button class="btn btn-site-secondary btn-site-sm flex-shrink-0" type="submit">Open link</button>
+          </div>
+          <p class="text-danger-emphasis mt-2 mb-0" id="editor-session-ended-link-error" role="alert" data-session-ended-link-error hidden></p>
+        </form>
+      </details>
     </div>
     <div class="editor-dialog-footer site-modal-footer d-flex flex-column flex-sm-row justify-content-sm-end gap-2">
-      <button class="btn btn-site-secondary btn-site-sm" type="button" data-close-session-expired>Keep browsing</button>
-      <button class="btn btn-site btn-site-primary btn-site-sm fw-bold" type="button" data-download-recovery autofocus><i class="fa-solid fa-download me-2" aria-hidden="true"></i>Download backup</button>
+      <button class="btn btn-site-secondary btn-site-sm" type="button" data-close-session-ended>Keep browsing</button>
+      <button class="btn btn-site-secondary btn-site-sm" type="button" data-download-recovery><i class="fa-solid fa-download me-2" aria-hidden="true"></i>Download backup</button>
+      <button class="btn btn-site btn-site-sm copy-action editor-session-command d-inline-flex align-items-center justify-content-center gap-2 fw-bold position-relative overflow-hidden" type="button" data-copy-command="/k admin editor" data-copy-success-label="Copied command!" aria-label="Copy in-game command /k admin editor" autofocus data-session-ended-copy>
+        <code class="cmd position-relative z-1 text-nowrap">/k admin editor</code>
+        <i class="copy-action-icon fa-regular fa-copy flex-shrink-0 position-relative z-1" aria-hidden="true"></i>
+        <span class="visually-hidden" data-copy-status aria-live="polite"></span>
+      </button>
     </div>
+  </dialog>
+
+  <dialog class="editor-dialog editor-dialog--scrollable surface-panel site-modal-surface p-0" aria-labelledby="editor-carry-over-title" aria-describedby="editor-carry-over-message" tabindex="-1" data-carry-over-dialog>
+    <div class="site-modal-header">
+      <span class="editor-eyebrow">Changed on both sides</span>
+      <h2 class="mb-0 mt-1" id="editor-carry-over-title">Which version do you want to keep?</h2>
+    </div>
+    <div class="site-modal-body d-grid gap-4 align-content-start overflow-auto">
+      <p class="editor-confirmation-message mb-0" id="editor-carry-over-message">Only these settings need a choice. All other changes are already combined.</p>
+      <div class="d-flex flex-wrap gap-2" data-carry-over-bulk>
+        <button class="btn btn-site-secondary btn-site-sm" type="button" data-carry-over-all="yours">Keep all of mine</button>
+        <button class="btn btn-site-secondary btn-site-sm" type="button" data-carry-over-all="server">Keep none of mine</button>
+      </div>
+      <div class="d-grid gap-4" data-carry-over-conflicts></div>
+    </div>
+    <form class="editor-dialog-footer site-modal-footer d-flex align-items-center gap-2" method="dialog">
+      <span class="editor-control-hint me-auto" role="status" data-carry-over-progress></span>
+      <button class="btn btn-site-secondary btn-site-sm" type="button" data-carry-over-back>Back</button>
+      <button class="btn btn-site btn-site-primary btn-site-sm fw-bold" type="submit" value="confirm" data-carry-over-confirm>Continue</button>
+    </form>
   </dialog>
 
   <div class="editor-save-overlay position-fixed d-grid" data-editor-save-overlay hidden>

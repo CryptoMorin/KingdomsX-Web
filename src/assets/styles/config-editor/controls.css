@@ -162,7 +162,7 @@
 .editor-group-key,
 .editor-setting-key,
 .editor-section-key,
-.editor-review-change code {
+.editor-review-change p code {
   color: var(--muted);
   font-family: var(--editor-mono);
   font-weight: 600;
@@ -180,7 +180,7 @@
   font-size: 0.72rem;
 }
 
-.editor-review-change code {
+.editor-review-change p code {
   font-size: inherit;
 }
 

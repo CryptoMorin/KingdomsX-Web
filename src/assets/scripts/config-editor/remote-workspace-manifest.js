@@ -1,6 +1,6 @@
 import { sha256Hex } from "./remote-session-crypto.js";
 
-const REMOTE_WORKSPACE_MANIFEST = "kingdomsx-editor.json";
+export const REMOTE_WORKSPACE_MANIFEST = "kingdomsx-editor.json";
 
 const YAML_FILE = /\.ya?ml$/i;
 const SCHEMATIC_FILE = /\.(?:schematic|schem)$/i;

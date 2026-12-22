@@ -130,8 +130,9 @@ test("editor sends encrypted configs through the real Worker and receives the sa
   await expect.poll(() => sessionState(request, sessionId, serverToken), { timeout: 30_000 })
     .toBe("result_ready");
   await expect(stalePage.locator("[data-change-status]")).toHaveText("Newer server changes available");
-  await expect(stalePage.locator("[data-editor-workspace]")).toHaveJSProperty("inert", true);
-  await expect(stalePage.locator(".editor-header-actions [data-save-workspace]")).toBeDisabled();
+  await expect(stalePage.locator("[data-editor-form]")).toHaveJSProperty("inert", true);
+  const loadNewerSave = stalePage.locator(".editor-header-actions [data-save-workspace]");
+  await expect(loadNewerSave).toHaveAccessibleName("Load newer save");
 
   const resultResponse = await request.get(`/api/editor/v1/sessions/${sessionId}/payloads/result/1`, {
     headers: authorization(serverToken)
@@ -154,6 +155,13 @@ test("editor sends encrypted configs through the real Worker and receives the sa
   await expect(page.locator("[data-editor-shell]")).toHaveJSProperty("inert", false);
   await expect(page.locator("[data-change-status]")).toHaveText("Saved to server");
   await expect(saveButton).toBeDisabled();
+
+  await loadNewerSave.click();
+  await acknowledgeExperimentalEditor(stalePage);
+  await stalePage.locator("[data-editor-workspace]").waitFor({ state: "visible" });
+  await openEditorSection(stalePage, /^Updates\d*$/);
+  await expect(stalePage.getByRole("switch", { name: "Check: On" })).toBeEnabled();
+  await expect(loadNewerSave).toHaveAccessibleName("Save to server");
 
   expect(stalePageErrors).toEqual([]);
   await stalePage.close();

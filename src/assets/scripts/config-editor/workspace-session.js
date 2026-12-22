@@ -9,9 +9,10 @@ import {
   remoteOutpostPagePathEditable,
   remoteSchematicPathEditable,
   readRemoteWorkspaceContract,
+  REMOTE_WORKSPACE_MANIFEST,
   validateRemoteWorkspaceOutput
 } from "./remote-workspace-manifest.js";
-import { documentBytes, replaceDocumentSource } from "./yaml-source.js";
+import { documentBytes } from "./yaml-source.js";
 
 const MAX_YAML_BYTES = 10 * 1024 * 1024;
 const MAX_SCHEMATIC_BYTES = 25 * 1024 * 1024;
@@ -23,6 +24,8 @@ const YAML_FILE = /\.ya?ml$/i;
 const SCHEMATIC_FILE = /\.(?:schematic|schem)$/i;
 const ZIP_FILE = /\.zip$/i;
 const UTF8_ENCODER = new TextEncoder();
+
+export const RECOVERY_MANIFEST = "kingdomsx-recovery.json";
 
 export async function openWorkspaceSelection(files) {
   const selected = [...files];
@@ -49,8 +52,7 @@ export async function openWorkspaceArtifact({
   bytes,
   remoteProtocol = null,
   remoteRevision = 0,
-  originalBytes = null,
-  remoteContract = null
+  originalBytes = null
 }) {
   const content = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const artifact = artifactFromBytes(name, content);
@@ -59,9 +61,9 @@ export async function openWorkspaceArtifact({
     return openWorkspaceSelection([artifact]);
   }
 
-  let contract = remoteContract;
+  let contract = null;
 
-  if (remoteRevision > 0 && !contract) {
+  if (remoteRevision > 0) {
     if (!originalBytes) {
       throw new Error("The original server config ZIP is required to check this saved version.");
     }
@@ -75,80 +77,6 @@ export async function openWorkspaceArtifact({
   }
 
   return openZipWorkspace(artifact, { remoteProtocol, remoteRevision, remoteContract: contract });
-}
-
-export async function restoreRemoteWorkspaceDraft(workspace, { name, bytes }) {
-  if (workspace?.sourceKind !== "zip" || !workspace.remoteContract) {
-    throw new Error("A local draft can only restore a server editor session.");
-  }
-
-  const draft = await openWorkspaceArtifact({
-    name,
-    bytes,
-    remoteProtocol: workspace.remoteContract.protocol,
-    remoteRevision: Math.max(1, workspace.remoteRevision),
-    remoteContract: workspace.remoteContract
-  });
-
-  if (!equalBytes(draft.remoteContract.manifestBytes, workspace.remoteContract.manifestBytes)) {
-    throw new Error("The local draft does not match this server editor session.");
-  }
-
-  const baselineFiles = new Map(workspace.files.map((session) => [session.fileName, session]));
-  const sessions = draft.files.map((draftSession) => {
-    const baseline = baselineFiles.get(draftSession.fileName);
-
-    if (!baseline) {
-      draftSession.created = true;
-      draftSession.originalFileName = "";
-      draftSession.exported = false;
-      return draftSession;
-    }
-
-    const session = createFileSession(baseline.fileName, documentBytes(baseline.document));
-    replaceDocumentSource(session.document, draftSession.document.currentText);
-    return session;
-  });
-  const restored = createWorkspace({
-    name: workspace.name,
-    sourceKind: "zip",
-    sessions,
-    archiveEntries: draft.archiveEntries,
-    remoteContract: workspace.remoteContract,
-    remoteRevision: workspace.remoteRevision,
-    originalArchiveBytes: workspace.originalArchiveBytes,
-    originalName: workspace.originalName,
-    downloadName: workspace.downloadName
-  });
-
-  restored.originalYamlEntries = new Map(
-    workspace.files.map((session) => [session.fileName, documentBytes(session.document)])
-  );
-  restored.originalSupportEntries = new Map(workspace.originalSupportEntries);
-  restored.removedFiles = new Map(
-    workspace.files
-      .filter((session) => !draft.files.some((candidate) => sameFilePath(candidate.fileName, session.fileName)))
-      .map((session) => [session.fileName, session.fileName])
-  );
-  restored.changedSupportFiles = new Set(
-    draft.archiveEntries
-      .filter((entry) => !YAML_FILE.test(entry.path))
-      .filter((entry) => {
-        const original = workspace.originalSupportEntries.get(entry.path);
-
-        return !original || !equalBytes(original, entry.bytes);
-      })
-      .map((entry) => entry.path)
-  );
-  restored.removedSupportFiles = new Set(
-    [...workspace.originalSupportEntries.keys()]
-      .filter((path) => !draft.archiveEntries.some((entry) => sameFilePath(entry.path, path)))
-  );
-  restored.activePath = sessions.some((session) => session.fileName === workspace.activePath)
-    ? workspace.activePath
-    : preferredInitialPath(sessions);
-
-  return restored;
 }
 
 export async function exampleWorkspace() {
@@ -316,7 +244,7 @@ export async function addWorkspaceSchematic(workspace, folder, level, file, { ma
   return entry;
 }
 
-export async function replaceWorkspaceSchematic(workspace, path, file) {
+export async function replaceWorkspaceSchematic(workspace, path, file, { updateExtension = false } = {}) {
   requireEditableSchematic(workspace, path);
 
   const entry = workspaceSchematicFiles(workspace).find((candidate) => sameFilePath(candidate.path, path));
@@ -325,7 +253,17 @@ export async function replaceWorkspaceSchematic(workspace, path, file) {
     throw new Error("That schematic is no longer open.");
   }
 
-  schematicExtension(file?.name);
+  const extension = schematicExtension(file?.name);
+  const nextPath = updateExtension ? entry.path.replace(SCHEMATIC_FILE, `.${extension}`) : entry.path;
+  const extensionChanged = !sameFilePath(nextPath, entry.path);
+
+  if (extensionChanged) {
+    requireEditableSchematic(workspace, nextPath);
+
+    if (workspaceSchematicFiles(workspace).some((candidate) => candidate !== entry && sameFilePath(candidate.path, nextPath))) {
+      throw new Error(`A schematic already exists at ${nextPath}.`);
+    }
+  }
 
   const bytes = await schematicBytes(file);
   const expandedBytes = workspace.archiveEntries.reduce((total, candidate) =>
@@ -334,6 +272,18 @@ export async function replaceWorkspaceSchematic(workspace, path, file) {
 
   if (expandedBytes > MAX_EXPANDED_BYTES) {
     throw new Error("Replacing this schematic would exceed the 100 MiB ZIP limit.");
+  }
+
+  if (extensionChanged) {
+    const previousPath = entry.path;
+    workspace.changedSupportFiles.delete(previousPath);
+
+    if (workspace.originalSupportEntries.has(previousPath)) {
+      workspace.removedSupportFiles.add(previousPath);
+    }
+
+    entry.path = nextPath;
+    workspace.removedSupportFiles.delete(nextPath);
   }
 
   entry.bytes = bytes;
@@ -627,23 +577,36 @@ export async function downloadWorkspace(workspace) {
   return artifact.name;
 }
 
-export async function workspaceRecoveryArtifact(workspace, codeDraft = null) {
+export async function workspaceRecoveryArtifact(workspace, codeDraft = null, { checkLimits = false } = {}) {
   const currentEntries = archiveOutputEntries(workspace, false);
   const entries = Object.create(null);
 
   for (const [path, bytes] of Object.entries(currentEntries)) {
-    if (path !== "kingdomsx-editor.json") {
+    if (path !== REMOTE_WORKSPACE_MANIFEST) {
       entries[`configs/${path}`] = bytes;
     }
   }
+
+  const baselineEntries = archiveOutputEntries(workspace, true);
+
+  for (const [path, bytes] of Object.entries(baselineEntries)) {
+    if (path !== REMOTE_WORKSPACE_MANIFEST && !(Object.hasOwn(currentEntries, path) && equalBytes(currentEntries[path], bytes))) {
+      entries[`baseline/${path}`] = bytes;
+    }
+  }
+
+  const added = Object.keys(currentEntries)
+    .filter((path) => path !== REMOTE_WORKSPACE_MANIFEST && !Object.hasOwn(baselineEntries, path));
+  entries[RECOVERY_MANIFEST] = UTF8_ENCODER.encode(`${JSON.stringify({ version: 1, added }, null, 2)}\n`);
 
   const instructions = [
     "KingdomsX editor recovery backup",
     "",
     "Downloading this backup does not save or apply anything to your server.",
     "The configs/ folder contains your current workspace files at their original paths.",
-    "Run /k admin editor to open a fresh session with the current server files.",
-    "Compare the backup with those files and manually recover the changes you want to keep."
+    "The baseline/ folder contains the server versions your changed files started from.",
+    "Run /k admin editor and open the new link, then choose Restore backup in the editor's save menu.",
+    "The editor adds your changes to the current server files and asks about settings that changed in both."
   ];
 
   if (codeDraft) {
@@ -653,25 +616,51 @@ export async function workspaceRecoveryArtifact(workspace, codeDraft = null) {
       "",
       "The pending-code/ folder contains unapplied Code-mode text, which may be invalid YAML.",
       "This text is separate from configs/ and has not been applied to its corresponding config.",
-      "Review and fix it before manually recovering it in a fresh session."
+      "Restoring this backup opens it in Code mode so you can finish it."
     );
   }
 
   const removedPaths = [
     ...workspace.originalYamlEntries.keys(),
     ...workspace.originalSupportEntries.keys()
-  ].filter((path) => path !== "kingdomsx-editor.json" && !Object.hasOwn(currentEntries, path));
+  ].filter((path) => path !== REMOTE_WORKSPACE_MANIFEST && !Object.hasOwn(currentEntries, path));
 
   if (removedPaths.length) {
     instructions.push(
       "",
       "These files were removed or renamed in this workspace:",
       ...removedPaths.map((path) => `- ${path}`),
-      "Review these paths separately if you want to recover those deletions."
+      "Restore backup removes them again where the new session allows it."
     );
   }
 
   entries["README.txt"] = UTF8_ENCODER.encode(`${instructions.join("\n")}\n`);
+  const limitError = recoveryLimitError(entries);
+
+  if (limitError && checkLimits) {
+    throw new Error(limitError);
+  }
+
+  if (limitError) {
+    const manualInstructions = [
+      "KingdomsX editor recovery backup",
+      "",
+      "Downloading this backup does not save or apply anything to your server.",
+      `This backup is too large for Restore backup: ${limitError}`,
+      "Extract this ZIP and copy your changes manually from configs/ (and pending-code/, if present).",
+      "The baseline/ folder contains the server versions your changed files started from."
+    ];
+
+    if (removedPaths.length) {
+      manualInstructions.push(
+        "",
+        "These files were removed or renamed in this workspace:",
+        ...removedPaths.map((path) => `- ${path}`)
+      );
+    }
+
+    entries["README.txt"] = UTF8_ENCODER.encode(`${manualInstructions.join("\n")}\n`);
+  }
 
   const now = new Date();
   const date = [now.getDate(), now.getMonth() + 1, now.getFullYear()]
@@ -681,14 +670,15 @@ export async function workspaceRecoveryArtifact(workspace, codeDraft = null) {
 
   return {
     blob: new Blob([await zipArchive(entries)], { type: "application/zip" }),
-    name: `kingdomsx-configs-recovery-${date}_${time}.zip`
+    name: `kingdomsx-configs-recovery-${date}_${time}.zip`,
+    manualOnly: Boolean(limitError)
   };
 }
 
 export async function downloadWorkspaceRecovery(workspace, codeDraft = null) {
   const artifact = await workspaceRecoveryArtifact(workspace, codeDraft);
   downloadBlob(artifact.blob, artifact.name);
-  return artifact.name;
+  return { name: artifact.name, manualOnly: artifact.manualOnly };
 }
 
 function markWorkspaceSaved(workspace) {
@@ -937,8 +927,57 @@ function decodeBase64(value) {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
-export async function extractWorkspaceArchive(bytes) {
+// Recovery backups also hold baseline copies and need twice the space
+// Pending Code text has no file limit because it is saved as typed
+function archiveLimits(recovery) {
+  const maxFiles = recovery ? MAX_ARCHIVE_FILES * 2 + 2 : MAX_ARCHIVE_FILES;
+  const maxExpandedBytes = recovery ? (MAX_EXPANDED_BYTES + MAX_YAML_BYTES) * 2 : MAX_EXPANDED_BYTES;
+  const expandedLimitMessage = `This ZIP expands beyond the ${maxExpandedBytes / 1024 / 1024} MiB limit.`;
+  const perFileLimit = (path) => {
+    if (SCHEMATIC_FILE.test(path)) {
+      return [MAX_SCHEMATIC_BYTES, "25 MiB"];
+    }
+
+    if (recovery && path.startsWith("pending-code/")) {
+      return null;
+    }
+
+    return YAML_FILE.test(path) || recovery ? [MAX_YAML_BYTES, "10 MiB"] : null;
+  };
+
+  return { maxFiles, maxExpandedBytes, expandedLimitMessage, perFileLimit };
+}
+
+function recoveryLimitError(entries) {
+  const { maxFiles, maxExpandedBytes, expandedLimitMessage, perFileLimit } = archiveLimits(true);
+  const items = Object.entries(entries);
+
+  if (items.length > maxFiles) {
+    return `This ZIP archive contains more than ${maxFiles.toLocaleString()} files.`;
+  }
+
+  let expandedBytes = 0;
+
+  for (const [path, bytes] of items) {
+    expandedBytes += bytes.byteLength;
+
+    if (expandedBytes > maxExpandedBytes) {
+      return expandedLimitMessage;
+    }
+
+    const limit = perFileLimit(path);
+
+    if (limit && bytes.byteLength > limit[0]) {
+      return `${path} is larger than the ${limit[1]} per-file limit.`;
+    }
+  }
+
+  return "";
+}
+
+export async function extractWorkspaceArchive(bytes, { recovery = false } = {}) {
   const { Unzip, UnzipInflate, UnzipPassThrough } = await import("fflate");
+  const { maxFiles, maxExpandedBytes, expandedLimitMessage, perFileLimit } = archiveLimits(recovery);
 
   return new Promise((resolve, reject) => {
     const entries = [];
@@ -991,20 +1030,18 @@ export async function extractWorkspaceArchive(bytes) {
         fileCount += 1;
         declaredBytes += file.originalSize ?? 0;
 
-        if (fileCount > MAX_ARCHIVE_FILES) {
-          throw new Error(`This ZIP archive contains more than ${MAX_ARCHIVE_FILES.toLocaleString()} files.`);
+        if (fileCount > maxFiles) {
+          throw new Error(`This ZIP archive contains more than ${maxFiles.toLocaleString()} files.`);
         }
 
-        if (declaredBytes > MAX_EXPANDED_BYTES) {
-          throw new Error("This ZIP expands beyond the 100 MiB limit.");
+        if (declaredBytes > maxExpandedBytes) {
+          throw new Error(expandedLimitMessage);
         }
 
-        if (YAML_FILE.test(path) && (file.originalSize ?? 0) > MAX_YAML_BYTES) {
-          throw new Error(`${path} is larger than the 10 MiB per-file limit.`);
-        }
+        const limit = perFileLimit(path);
 
-        if (SCHEMATIC_FILE.test(path) && (file.originalSize ?? 0) > MAX_SCHEMATIC_BYTES) {
-          throw new Error(`${path} is larger than the 25 MiB per-file limit.`);
+        if (limit && (file.originalSize ?? 0) > limit[0]) {
+          throw new Error(`${path} is larger than the ${limit[1]} per-file limit.`);
         }
 
         const identity = path.toLocaleLowerCase("en-US");
@@ -1036,18 +1073,15 @@ export async function extractWorkspaceArchive(bytes) {
         fileBytes += chunk.length;
         expandedBytes += chunk.length;
 
-        if (expandedBytes > MAX_EXPANDED_BYTES) {
-          fail(new Error("This ZIP expands beyond the 100 MiB limit."));
+        if (expandedBytes > maxExpandedBytes) {
+          fail(new Error(expandedLimitMessage));
           return;
         }
 
-        if (YAML_FILE.test(path) && fileBytes > MAX_YAML_BYTES) {
-          fail(new Error(`${path} is larger than the 10 MiB per-file limit.`));
-          return;
-        }
+        const limit = perFileLimit(path);
 
-        if (SCHEMATIC_FILE.test(path) && fileBytes > MAX_SCHEMATIC_BYTES) {
-          fail(new Error(`${path} is larger than the 25 MiB per-file limit.`));
+        if (limit && fileBytes > limit[0]) {
+          fail(new Error(`${path} is larger than the ${limit[1]} per-file limit.`));
           return;
         }
 
@@ -1213,11 +1247,11 @@ function requireEditableFileSet(workspace, ...paths) {
   }
 }
 
-function sameFilePath(left, right) {
+export function sameFilePath(left, right) {
   return left.toLocaleLowerCase("en-US") === right.toLocaleLowerCase("en-US");
 }
 
-function equalBytes(left, right) {
+export function equalBytes(left, right) {
   if (left.byteLength !== right.byteLength) {
     return false;
   }
@@ -1249,7 +1283,7 @@ function normalizedDirectory(path) {
   return normalized.slice(0, normalized.lastIndexOf("/")).toLocaleLowerCase("en-US");
 }
 
-function schematicLevelForPath(path) {
+export function schematicLevelForPath(path) {
   const match = /\/([1-9]\d*)\.(?:schematic|schem)$/i.exec(String(path ?? "").replaceAll("\\", "/"));
 
   return Number.parseInt(match?.[1] ?? "0", 10);

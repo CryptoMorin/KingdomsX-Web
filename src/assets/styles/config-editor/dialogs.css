@@ -123,7 +123,6 @@
   backdrop-filter: blur(0.35rem);
 }
 
-.editor-dialog-header p,
 .editor-dialog-hint {
   color: var(--muted);
   font-size: 0.75rem;
@@ -158,6 +157,7 @@
   box-shadow: var(--site-modal-shadow);
 }
 
+.editor-dialog:focus,
 .editor-save-progress:focus {
   outline: none;
 }
@@ -227,6 +227,13 @@
 
 .editor-settings-option .form-check-input:focus {
   box-shadow: none;
+}
+
+.editor-compared-value {
+  max-height: 9rem;
+  color: #f2d9ae;
+  font-family: var(--editor-mono);
+  white-space: pre-wrap;
 }
 
 .editor-settings-font-sample {
@@ -410,8 +417,7 @@ html[data-editor-text-size="large"] :is(.config-editor, .editor-dialog) :is(
   .editor-review-change p,
   .editor-review-source summary,
   .editor-source-workspace-header p,
-  .editor-dialog-hint,
-  .editor-dialog-header p
+  .editor-dialog-hint
 ) {
   font-size: 0.82rem;
 }

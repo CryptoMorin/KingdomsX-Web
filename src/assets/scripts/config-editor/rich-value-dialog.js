@@ -39,7 +39,7 @@ export function openRichValueDialog({
   onSave
 }) {
   const dialog = element("dialog", "editor-dialog editor-dialog--scrollable editor-rich-dialog surface-panel site-modal-surface p-0 overflow-hidden");
-  const header = element("header", "editor-dialog-header site-modal-header d-flex align-items-start justify-content-between gap-3");
+  const header = element("header", "site-modal-header d-flex align-items-start justify-content-between gap-3");
   const heading = element("div", "min-w-0");
   const titleElement = element("h2", "mb-0 mt-1", title);
   titleElement.id = `editor-rich-dialog-title-${++richDialogId}`;
