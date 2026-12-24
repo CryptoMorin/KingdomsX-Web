@@ -141,7 +141,8 @@ const source = {
   kind: "kingdomsx-addon-jars",
   repository: GITHUB_SOURCE.repository,
   ref: GITHUB_SOURCE.ref,
-  commitSha: commit.sha,
+  // Upstream commits that leave the addon JARs alone do not make the catalog stale
+  commitSha: mode === "check" ? await recordedCommit() : commit.sha,
   artifacts: artifacts.map(({ source: artifactSource }) => artifactSource)
 };
 const generatedFiles = new Map([
@@ -342,6 +343,22 @@ function textFile(files, fileName, artifactPath) {
 
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
+}
+
+async function recordedCommit() {
+  let commitSha;
+
+  try {
+    commitSha = JSON.parse(await readFile(path.join(outputDirectory, "index.json"), "utf8")).source.commitSha;
+  } catch {
+    fail("The generated addon catalog is missing or invalid. Run npm run editor:addons:sync.");
+  }
+
+  if (!/^[0-9a-f]{40}$/.test(commitSha ?? "")) {
+    fail("The generated addon catalog has no valid commit. Run npm run editor:addons:sync.");
+  }
+
+  return commitSha;
 }
 
 async function checkGeneratedFiles(expectedFiles) {

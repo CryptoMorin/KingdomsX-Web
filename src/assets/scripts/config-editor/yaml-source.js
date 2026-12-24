@@ -755,7 +755,7 @@ export function renameDocumentAnchor(document, path, nextName, currentNameOverri
   }
 
   if (tokens.some((token) => token.kind === "anchor" && token.name === cleanName && token.from !== definition.from)) {
-    throw new Error(`A shared value named “${cleanName}” already exists in this file.`);
+    throw new Error(`A shared value named "${cleanName}" already exists in this file.`);
   }
 
   const references = tokens.filter((token) => {
@@ -886,7 +886,7 @@ export function addDocumentSequenceItemAnchor(document, path, itemIndex, nextNam
   }
 
   if (scanAnchorTokens(document.currentText).some((token) => token.kind === "anchor" && token.name === cleanName)) {
-    throw new Error(`A shared value named “${cleanName}” already exists in this file.`);
+    throw new Error(`A shared value named "${cleanName}" already exists in this file.`);
   }
 
   return replaceDocumentSequenceItem(document, path, itemIndex, `&${cleanName} ${item.source}`);
@@ -899,7 +899,7 @@ export function reuseDocumentSequenceItemAnchor(document, path, itemIndex, name)
     .find((candidate) => candidate.name === cleanName);
 
   if (!definition) {
-    throw new Error(`A shared value named “${cleanName}” was not found earlier in this file.`);
+    throw new Error(`A shared value named "${cleanName}" was not found earlier in this file.`);
   }
 
   const item = owner.collectionItems[itemIndex];
@@ -923,7 +923,7 @@ export function detachDocumentSequenceItemAlias(document, path, itemIndex) {
     .find((candidate) => candidate.name === name);
 
   if (!definition) {
-    throw new Error(`Shared value “${name}” could not be resolved earlier in this file.`);
+    throw new Error(`Shared value "${name}" could not be resolved earlier in this file.`);
   }
 
   return replaceDocumentSequenceItem(document, path, itemIndex, definition.source);
@@ -1101,7 +1101,7 @@ export function addDocumentAnchor(document, path, nextName) {
   }
 
   if (scanAnchorTokens(document.currentText).some((token) => token.kind === "anchor" && token.name === cleanName)) {
-    throw new Error(`A shared value named “${cleanName}” already exists in this file.`);
+    throw new Error(`A shared value named "${cleanName}" already exists in this file.`);
   }
 
   const changeKey = pathKey(path);
@@ -1198,7 +1198,7 @@ export function reuseDocumentAnchor(document, path, name) {
     .at(-1);
 
   if (!definition) {
-    throw new Error(`A shared value named “${cleanName}” was not found earlier in this file.`);
+    throw new Error(`A shared value named "${cleanName}" was not found earlier in this file.`);
   }
 
   const currentShape = reusableValueShape(entry, document.index);
@@ -1874,7 +1874,7 @@ function assertSafeSpanAnchorMutation(document, from, to, { action = "change" } 
 
     if (referenced) {
       throw new Error(
-        `Cannot ${action} this setting while “${anchor.name}” is linked to another setting (*${anchor.name}). Stop sharing it in settings first.`
+        `Cannot ${action} this setting while "${anchor.name}" is linked to another setting (*${anchor.name}). Stop sharing it in settings first.`
       );
     }
   }

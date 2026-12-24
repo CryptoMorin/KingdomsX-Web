@@ -96,7 +96,7 @@ describe("Offline listing restoration", () => {
     stubSubmissionServices(false);
     const unavailable = await jsonApi(restorePath, "POST", payload, { cookie });
     expect(unavailable.status).toBe(503);
-    await expect(unavailable.json()).resolves.toMatchObject({ error: expect.stringContaining("We couldn’t confirm that your server is online.") });
+    await expect(unavailable.json()).resolves.toMatchObject({ error: expect.stringContaining("We couldn't confirm that your server is online.") });
     expect(await testEnv.DB.prepare("SELECT status FROM servers WHERE id = ?").bind(serverId).first())
       .toEqual({ status: "hidden_offline" });
     expect(await testEnv.DB.prepare("SELECT status FROM server_verification_challenges WHERE id = ?")

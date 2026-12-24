@@ -87,7 +87,7 @@ function tokenize(source) {
       continue;
     }
 
-    throw new Error(`Sample check does not yet support “${value[index]}”.`);
+    throw new Error(`Sample check does not yet support "${value[index]}".`);
   }
 
   tokens.push({ kind: "end", value: "" });

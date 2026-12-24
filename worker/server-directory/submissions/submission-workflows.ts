@@ -180,7 +180,7 @@ async function restoreMyServer(request: Request, env: DirectoryEnv, ctx?: Execut
     `${owned.normalized_host}:${owned.port}`,
     "status.restore_verification_failed",
     "Your server is still offline. Bring it back online, then try restoring your listing again.",
-    "We couldn’t confirm that your server is online. If players can connect, try restoring your listing again in a bit."
+    "We couldn't confirm that your server is online. If players can connect, try restoring your listing again in a bit."
   );
 
   if (!verification.ok) {

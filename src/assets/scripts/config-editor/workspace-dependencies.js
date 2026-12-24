@@ -65,13 +65,11 @@ const CONFIGURATION_MENU_LINKS = [
   }
 ];
 
+const importsByIndex = new WeakMap();
+const languageReferencesByIndex = new WeakMap();
+
 export function workspaceRelationships(workspace, activeSession) {
-  const imports = importsForSession(activeSession);
-  const dependencies = imports.map((name) => ({
-    name,
-    path: resolveImportPath(workspace, activeSession.fileName, name),
-    reason: "Shared template"
-  }));
+  const dependencies = dependenciesForSession(workspace, activeSession);
   const consumers = [];
 
   for (const session of workspace.files) {
@@ -99,13 +97,29 @@ export function workspaceRelationships(workspace, activeSession) {
     dependencies,
     consumers: uniqueByPath(consumers),
     related: uniqueByPath(related),
-    warnings: [
-      ...importedAnchorWarnings(activeSession, dependencies, workspace),
-      ...moduleParameterWarnings(activeSession, dependencies, workspace),
-      ...importCycleWarnings(workspace, activeSession),
-      ...linkedConfigurationWarnings(workspace, activeSession)
-    ]
+    warnings: relationshipWarnings(workspace, activeSession, dependencies)
   };
+}
+
+export function relationshipWarnings(
+  workspace,
+  session,
+  dependencies = dependenciesForSession(workspace, session)
+) {
+  return [
+    ...importedAnchorWarnings(session, dependencies, workspace),
+    ...moduleParameterWarnings(session, dependencies, workspace),
+    ...importCycleWarnings(workspace, session),
+    ...linkedConfigurationWarnings(workspace, session)
+  ];
+}
+
+function dependenciesForSession(workspace, session) {
+  return importsForSession(session).map((name) => ({
+    name,
+    path: resolveImportPath(workspace, session.fileName, name),
+    reason: "Shared template"
+  }));
 }
 
 function linkedConfigurationWarnings(workspace, session) {
@@ -137,7 +151,7 @@ function outpostWarnings(workspace, session) {
       const stock = stockByName.get(product.stockName);
 
       if (!stock) {
-        warnings.push(`${product.label} refers to outpost stock “${product.stockName}”, but that stock is not defined in ${gameplay.fileName}.`);
+        warnings.push(`${product.label} refers to outpost stock "${product.stockName}", but that stock is not defined in ${gameplay.fileName}.`);
         continue;
       }
 
@@ -148,7 +162,7 @@ function outpostWarnings(workspace, session) {
       const stockMaterial = outpostStockMaterial(gameplay.document.index, stock);
 
       if (product.material && stockMaterial && normalizeIdentifier(product.material) !== normalizeIdentifier(stockMaterial)) {
-        warnings.push(`${product.label} displays ${product.material}, but outpost stock “${product.stockName}” gives players ${stockMaterial}.`);
+        warnings.push(`${product.label} displays ${product.material}, but outpost stock "${product.stockName}" gives players ${stockMaterial}.`);
       }
     }
   }
@@ -180,7 +194,7 @@ function outpostWarnings(workspace, session) {
 
       for (const stock of directChildren(session.document.index, ["stocks"])) {
         if (!represented.has(stock.key)) {
-          warnings.push(`Outpost stock “${stock.key}” has no product button on the uploaded ${language.toUpperCase()} outpost pages.`);
+          warnings.push(`Outpost stock "${stock.key}" has no product button on the uploaded ${language.toUpperCase()} outpost pages.`);
         }
       }
     }
@@ -255,7 +269,7 @@ function upgradeCatalogWarnings(workspace, session) {
     }
 
     if (!definitions.has(option.key)) {
-      warnings.push(`${option.path.join(" → ")} looks like an upgrade button, but “${option.key}” is not defined in ${gameplay.fileName}.`);
+      warnings.push(`${option.path.join(" → ")} looks like an upgrade button, but "${option.key}" is not defined in ${gameplay.fileName}.`);
     }
   }
 
@@ -306,7 +320,7 @@ function purchaseMenuWarnings(workspace, session) {
 
   for (const menu of menus) {
     if (!menu.document.index.byPath.has(pathKey(["options", definition.name]))) {
-      warnings.push(`${menu.fileName} has no purchase button for ${definition.label} “${definition.name}”.`);
+      warnings.push(`${menu.fileName} has no purchase button for ${definition.label} "${definition.name}".`);
     }
   }
 
@@ -319,7 +333,7 @@ function purchaseMenuWarnings(workspace, session) {
       const configuredName = scalarValue(gui.document.index, ["(import)", "turretgui", "parameters", "<name>"]);
 
       if (configuredName && normalizeIdentifier(configuredName) !== normalizeIdentifier(definition.name)) {
-        warnings.push(`${gui.fileName} identifies its turret as “${configuredName}”, but it is paired with ${definition.name}.`);
+        warnings.push(`${gui.fileName} identifies its turret as "${configuredName}", but it is paired with ${definition.name}.`);
       }
     }
   }
@@ -347,43 +361,56 @@ function languageReferenceWarnings(workspace, session) {
     return [];
   }
 
-  const missing = new Set();
+  return languageReferences(session.document.index)
+    .filter((reference) => !language.document.index.byPath.has(pathKey(reference.split("."))))
+    .map((reference) => `Message reference "${reference}" was not found in ${language.fileName}.`);
+}
 
-  for (const entry of session.document.index.entries) {
-    if (entry.container) {
-      continue;
-    }
+function languageReferences(index) {
+  if (!languageReferencesByIndex.has(index)) {
+    const references = new Set();
 
-    const value = String(parseSimpleLiteral(entry.source).value ?? "");
+    for (const entry of index.entries) {
+      if (entry.container) {
+        continue;
+      }
 
-    for (const match of value.matchAll(/\{\$\$([^{}]+)}/g)) {
-      const reference = match[1].trim();
+      const value = String(parseSimpleLiteral(entry.source).value ?? "");
 
-      if (reference && !language.document.index.byPath.has(pathKey(reference.split(".")))) {
-        missing.add(reference);
+      for (const match of value.matchAll(/\{\$\$([^{}]+)}/g)) {
+        const reference = match[1].trim();
+
+        if (reference) {
+          references.add(reference);
+        }
       }
     }
+
+    languageReferencesByIndex.set(index, [...references]);
   }
 
-  return [...missing].map((reference) =>
-    `Message reference “${reference}” was not found in ${language.fileName}.`
-  );
+  return languageReferencesByIndex.get(index);
 }
 
 function matchingLanguageSession(workspace, sourcePath) {
   const normalized = normalizedPath(sourcePath);
   const guiMatch = /(?:^|\/)guis\/([^/]+)\//i.exec(normalized);
   const requested = (guiMatch?.[1] ?? "en").toLocaleLowerCase("en-US");
+  const languageFile = new RegExp(`(?:^|/)languages/${escapeRegExp(requested)}\\.ya?ml$`, "i");
 
-  return workspace.files.find((candidate) => new RegExp(
-    `(?:^|/)languages/${escapeRegExp(requested)}\\.ya?ml$`, "i"
-  ).test(normalizedPath(candidate.fileName))) ?? null;
+  return workspace.files.find((candidate) => languageFile.test(normalizedPath(candidate.fileName))) ?? null;
 }
 
 function importsForSession(session) {
-  return session.document.index.entries
-    .filter((entry) => entry.path.length === 2 && entry.path[0] === "(import)")
-    .map((entry) => entry.key);
+  const { index } = session.document;
+
+  if (!importsByIndex.has(index)) {
+    importsByIndex.set(index, index.entries
+      .filter((entry) => entry.path.length === 2 && entry.path[0] === "(import)")
+      .map((entry) => entry.key));
+  }
+
+  return importsByIndex.get(index);
 }
 
 export function resolveImportPath(workspace, sourcePath, importName) {
@@ -451,14 +478,14 @@ function moduleParameterWarnings(session, dependencies, workspace) {
     if (!isTemplate && extendsParent) {
       for (const [name, parameter] of declared) {
         if (parameter.required && !supplied.has(name)) {
-          warnings.push(`${parent.fileName} requires the “${name}” template input, but this file does not provide it.`);
+          warnings.push(`${parent.fileName} requires the "${name}" template input, but this file does not provide it.`);
         }
       }
     }
 
     for (const name of supplied) {
       if (!declared.has(name)) {
-        warnings.push(`Template input “${name}” is not accepted by ${parent.fileName}.`);
+        warnings.push(`Template input "${name}" is not accepted by ${parent.fileName}.`);
       }
     }
   }
@@ -555,7 +582,7 @@ function importedAnchorWarnings(session, dependencies, workspace) {
       const imported = parseImportedAnchor(item.source);
 
       if (imported && !available.has(imported.parentName)) {
-        warnings.push(`Imported shared value “${imported.parentName}” is not defined in ${parent.fileName}.`);
+        warnings.push(`Imported shared value "${imported.parentName}" is not defined in ${parent.fileName}.`);
       }
     }
   }

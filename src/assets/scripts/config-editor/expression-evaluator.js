@@ -100,7 +100,7 @@ function tokenize(source) {
       const multiplier = DURATION_MILLISECONDS.get(duration[2].toLocaleLowerCase("en-US"));
 
       if (!multiplier) {
-        throw new Error(`Sample calculation does not recognize the time unit “${duration[2]}”.`);
+        throw new Error(`Sample calculation does not recognize the time unit "${duration[2]}".`);
       }
 
       tokens.push({
@@ -151,7 +151,7 @@ function tokenize(source) {
       continue;
     }
 
-    throw new Error(`Sample calculation does not yet support “${value[index]}”.`);
+    throw new Error(`Sample calculation does not yet support "${value[index]}".`);
   }
 
   tokens.push({ kind: "end", value: "" });

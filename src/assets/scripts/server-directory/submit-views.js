@@ -104,7 +104,7 @@ export const SERVER_MESSAGES = {
     restore: {
       submitting: { title: "Restoring listing", message: "Checking that your server is back online..." },
       success: { title: "Listing restored", message: "Your server is back on the public server list." },
-      failure: { title: "Couldn’t restore listing", message: "Try restoring your listing again in a bit." }
+      failure: { title: "Couldn't restore listing", message: "Try restoring your listing again in a bit." }
     },
     toasts: {
       noChangesMade: {
@@ -198,8 +198,8 @@ export const checkHealthNoticeFromItem = (item) => {
       : "";
     const offlineCondition = sinceMessage ? "If it stays offline" : "If your server stays offline";
     const cutoffText = typeof daysUntil === "number"
-      ? `${offlineCondition}, we’ll hide your listing in ${daysUntil} ${daysUntil === 1 ? "day" : "days"}${health.autoHideAt ? `, around ${formatDate(health.autoHideAt)}` : ""}.`
-      : `If your server stays offline for ${autoHideDays} days, we’ll hide your listing.`;
+      ? `${offlineCondition}, we'll hide your listing in ${daysUntil} ${daysUntil === 1 ? "day" : "days"}${health.autoHideAt ? `, around ${formatDate(health.autoHideAt)}` : ""}.`
+      : `If your server stays offline for ${autoHideDays} days, we'll hide your listing.`;
 
     return {
       kind: typeof daysUntil === "number" && daysUntil <= 3 ? "is-error" : "is-warning",
@@ -213,8 +213,8 @@ export const checkHealthNoticeFromItem = (item) => {
     return {
       kind: "is-warning",
       icon: "fa-solid fa-exclamation",
-      title: "We couldn’t confirm your server’s status",
-      message: "We haven’t been able to confirm that your server is online. Check that players can connect using the address on your listing."
+      title: "We couldn't confirm your server's status",
+      message: "We haven't been able to confirm that your server is online. Check that players can connect using the address on your listing."
     };
   }
 

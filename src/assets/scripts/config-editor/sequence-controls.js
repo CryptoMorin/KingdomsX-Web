@@ -11,6 +11,7 @@ import {
   nextControlId,
   selectOption
 } from "./dom.js";
+import { holdNewRow } from "./editor-focus.js";
 import {
   classifySequenceItem,
   formatAnchoredValue,
@@ -140,6 +141,8 @@ export function simpleSequenceControl(type, entry, onChange, anchorActions = {},
           formatListItem(type.elements, value, items[index]?.original?.source ?? original)
         );
     sortable?.destroy();
+    sortable = null;
+    holdNewRow(null);
     onChange(entry.path, replacement, { literal: false });
   };
 
@@ -217,6 +220,7 @@ export function simpleSequenceControl(type, entry, onChange, anchorActions = {},
     }
 
     editors.at(-1)?.focus();
+    holdNewRow(rows.lastElementChild);
   });
 
   const updateAddState = () => {
@@ -263,7 +267,7 @@ function listItemSharingMenu(item, itemIndex, entry, anchorActions) {
     const name = parseAliasName(item.value);
     actions.push({
       label: "Unlink and edit separately",
-      description: `Copy the current value from “${name}” into this list item.`,
+      description: `Copy the current value from "${name}" into this list item.`,
       icon: "fa-solid fa-link-slash",
       action: () => anchorActions.detachList(target, name)
     });
@@ -273,7 +277,7 @@ function listItemSharingMenu(item, itemIndex, entry, anchorActions) {
     const name = parseAliasName(item.value);
     actions.unshift({
       label: "Go to shared value",
-      description: `Show where “${name}” is defined.`,
+      description: `Show where "${name}" is defined.`,
       icon: "fa-solid fa-arrow-up-right-from-square",
       action: () => anchorActions.revealList(target, name)
     });
@@ -283,7 +287,7 @@ function listItemSharingMenu(item, itemIndex, entry, anchorActions) {
     const name = parseAnchorName(item.value);
     actions.push({
       label: "Stop sharing",
-      description: `Keep “${name}” and every linked item as independent values.`,
+      description: `Keep "${name}" and every linked item as independent values.`,
       icon: "fa-solid fa-link-slash",
       action: () => anchorActions.removeList(target, name)
     });

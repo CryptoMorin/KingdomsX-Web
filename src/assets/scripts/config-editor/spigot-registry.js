@@ -1,4 +1,5 @@
 import registry from "../../../data/config-editor/spigot/index.json";
+import { focusOpensPicker } from "./editor-focus.js";
 import {
   loadMinecraftSounds,
   minecraftSoundValues,
@@ -278,7 +279,10 @@ export function attachRegistry(input, entry) {
       input.select();
     }
 
-    open("");
+    if (focusOpensPicker()) {
+      open("");
+    }
+
     refreshSoundFormat();
 
     if (baseRegistry.id === "sound" && minecraftSoundValueStyle(input.value) === "bukkit") {

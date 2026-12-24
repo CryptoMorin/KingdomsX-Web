@@ -389,7 +389,7 @@ export function renderOptionField({
   if (editable && removal.allowed) {
     moreActions.push({
       label: "Remove option",
-      description: `Remove “${labelForKey(entry.key)}” from this file.`,
+      description: `Remove "${labelForKey(entry.key)}" from this file.`,
       icon: "fa-solid fa-trash",
       danger: true,
       action: () => onRemove(path)
@@ -1802,7 +1802,7 @@ function importedAnchorControl(entry, parsed, onChange, onRenameAnchor) {
     element("span", "editor-eyebrow", "Imported parent value"),
     element("strong", "d-block mt-1", context?.resolved
       ? `Available from ${context.parentFileName || context.importName}`
-      : `“${parsed.parentName}” could not be found in the parent`)
+      : `"${parsed.parentName}" could not be found in the parent`)
   );
   summary.append(copy);
   if (context?.resolved && entry.onNavigateTemplate) {

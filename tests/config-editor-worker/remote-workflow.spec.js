@@ -154,6 +154,17 @@ test("editor sends encrypted configs through the real Worker and receives the sa
   await expect(saveOverlay).toBeHidden();
   await expect(page.locator("[data-editor-shell]")).toHaveJSProperty("inert", false);
   await expect(page.locator("[data-change-status]")).toHaveText("Saved to server");
+  await expect(page.locator(".editor-setting.is-changed")).toHaveCount(0);
+  await page.locator(".editor-switch").first().click();
+  await expect(page.getByRole("switch", { name: "Check: Off" })).not.toBeChecked();
+
+  // The second undo must not go past the save
+  for (let undo = 0; undo < 2; undo += 1) {
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(page.getByRole("switch", { name: "Check: On" })).toBeChecked();
+    await expect(page.locator(".editor-setting.is-changed")).toHaveCount(0);
+  }
+
   await expect(saveButton).toBeDisabled();
 
   await loadNewerSave.click();

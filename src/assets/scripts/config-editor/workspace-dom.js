@@ -258,6 +258,7 @@ export function createWorkspaceState() {
     schema: null,
     effectiveIndex: null,
     sections: [],
+    sectionsIndex: null,
     activeSection: "",
     activeWorkspaceView: "",
     ranksMatrixScope: "",

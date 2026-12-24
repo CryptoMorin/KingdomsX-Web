@@ -29,7 +29,7 @@ export function customYamlWarnings(index) {
 function validateEmbeddedAnchors(entry, definitions, warnings) {
   for (const match of entry.source.matchAll(/\[\*([A-Za-z0-9_-]+)]/g)) {
     if (!resolveDefinition(definitions, match[1], entry.line)) {
-      warnings.push(`${displayPath(entry.path)} inserts shared value “${match[1]}” before that name is defined.`);
+      warnings.push(`${displayPath(entry.path)} inserts shared value "${match[1]}" before that name is defined.`);
     }
   }
 }
@@ -79,13 +79,13 @@ function validateEntryAlias(entry, index, definitions, functions, warnings) {
   const definition = resolveDefinition(definitions, alias, entry.line);
 
   if (!definition) {
-    warnings.push(`${displayPath(entry.path)} links to shared value “${alias}” before that name is defined.`);
+    warnings.push(`${displayPath(entry.path)} links to shared value "${alias}" before that name is defined.`);
     return;
   }
 
   if (entry.syntax?.kind === "mapping-merge" && definition.entry
     && reusableValueShape(definition.entry, index) !== "section") {
-    warnings.push(`${displayPath(entry.path)} can only merge a shared section, but “${alias}” contains a ${reusableValueShape(definition.entry, index)}.`);
+    warnings.push(`${displayPath(entry.path)} can only merge a shared section, but "${alias}" contains a ${reusableValueShape(definition.entry, index)}.`);
   }
 }
 
@@ -103,9 +103,9 @@ function validateListItem(source, parentPath, line, index, definitions, function
     const definition = resolveDefinition(definitions, merge.anchor, line);
 
     if (!definition) {
-      warnings.push(`${displayPath(parentPath)} adds shared list “${merge.anchor}” before that name is defined.`);
+      warnings.push(`${displayPath(parentPath)} adds shared list "${merge.anchor}" before that name is defined.`);
     } else if (definition.entry && reusableValueShape(definition.entry, index) !== "list") {
-      warnings.push(`${displayPath(parentPath)} can only add shared list items, but “${merge.anchor}” contains a ${reusableValueShape(definition.entry, index)}.`);
+      warnings.push(`${displayPath(parentPath)} can only add shared list items, but "${merge.anchor}" contains a ${reusableValueShape(definition.entry, index)}.`);
     }
 
     return;
@@ -114,7 +114,7 @@ function validateListItem(source, parentPath, line, index, definitions, function
   const alias = parseAliasName(source);
 
   if (alias && !resolveDefinition(definitions, alias, line) && !functionParameterAvailableAtPath(parentPath, alias, functions)) {
-    warnings.push(`${displayPath(parentPath)} links to shared value “${alias}” before that name is defined.`);
+    warnings.push(`${displayPath(parentPath)} links to shared value "${alias}" before that name is defined.`);
   }
 }
 
@@ -134,7 +134,7 @@ function validateParsedFunctionCall(call, path, line, definitions, functions, wa
   const definition = resolveFunction(functions, call.name, line);
 
   if (definition && definition.arguments.length !== call.args.length) {
-    warnings.push(`${displayPath(path)} supplies ${call.args.length} ${word(call.args.length, "input")} to “${call.name}”, but it expects ${definition.arguments.length}.`);
+    warnings.push(`${displayPath(path)} supplies ${call.args.length} ${word(call.args.length, "input")} to "${call.name}", but it expects ${definition.arguments.length}.`);
   }
 }
 
@@ -142,7 +142,7 @@ function validateFunctionTarget(name, path, line, definitions, functions, warnin
   const definition = resolveDefinition(definitions, name, line);
 
   if (!definition) {
-    warnings.push(`${displayPath(path)} uses entry generator “${name}” before that name is defined.`);
+    warnings.push(`${displayPath(path)} uses entry generator "${name}" before that name is defined.`);
     return false;
   }
 
@@ -150,7 +150,7 @@ function validateFunctionTarget(name, path, line, definitions, functions, warnin
     return true;
   }
 
-  warnings.push(`${displayPath(path)} calls “${name}” as a generator, but that shared value is not an entry generator.`);
+  warnings.push(`${displayPath(path)} calls "${name}" as a generator, but that shared value is not an entry generator.`);
   return false;
 }
 

@@ -16,6 +16,7 @@ import {
   updateGuiMenuLayoutTransaction
 } from "./gui-authoring.js";
 import { buildGuiPreview, plainGuiText, previewGuiMessage } from "./gui-preview.js";
+import { keepFocus } from "./editor-focus.js";
 import { createGuiStudioStage } from "./gui-studio-stage.js";
 import { canMaterializeEffectiveEntry } from "./inherited-settings.js";
 import { materialIconElement } from "./material-icon.js";
@@ -550,20 +551,16 @@ export function createGuiStudioController(elements, callbacks) {
 
   const renderInspector = (preview) => {
     stage.updateSharedSlots();
+    keepFocus(elements.guiSlotPane, () => renderInspectorContent(preview));
+  };
 
+  const renderInspectorContent = (preview) => {
     if (!preview || (activeModalMode && studio.selectedSlot === null && !studio.selectedOptionPathKey)) {
       elements.guiPreviewWorkspace.classList.remove("has-selected-slot");
       elements.guiSlotPane.hidden = true;
       elements.guiSlotPane.replaceChildren();
       return;
     }
-
-    const activeElement = document.activeElement;
-    const focusedTabId = activeElement instanceof Element
-      && activeElement.getAttribute("role") === "tab"
-      && elements.guiSlotPane.contains(activeElement)
-      ? activeElement.id
-      : "";
 
     elements.guiPreviewWorkspace.classList.add("has-selected-slot");
     elements.guiSlotPane.hidden = false;
@@ -583,10 +580,6 @@ export function createGuiStudioController(elements, callbacks) {
       } else {
         renderMenuOverviewInspector(preview);
       }
-    }
-
-    if (focusedTabId) {
-      document.getElementById(focusedTabId)?.focus({ preventScroll: true });
     }
   };
 
@@ -808,7 +801,7 @@ export function createGuiStudioController(elements, callbacks) {
       switchCard.append(element(
         "p",
         "editor-preview-copy mb-0",
-        `This slot displays variant “${option.switchValue}” from shared switch [${option.switchName}]. Placement is controlled by the parent button.`
+        `This slot displays variant "${option.switchValue}" from shared switch [${option.switchName}]. Placement is controlled by the parent button.`
       ));
 
       if (option.parentPath) {

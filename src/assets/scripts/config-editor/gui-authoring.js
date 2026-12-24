@@ -350,7 +350,7 @@ export function addGuiConditionalStateTransaction(document, optionPath, {
   const statePath = [...optionPath, trimmedKey];
 
   if (document.index.byPath.has(pathKey(statePath))) {
-    throw new Error(`A state named “${trimmedKey}” already exists on this button.`);
+    throw new Error(`A state named "${trimmedKey}" already exists on this button.`);
   }
 
   const fields = [];

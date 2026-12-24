@@ -74,9 +74,9 @@ export function createEditorContentTransition({
       transition.animation.cancel();
       transition.animation = null;
 
-      root.inert = true;
-
+      // Sections change in one step and toggling inert restyles everything in them
       if (scope === "file") {
+        root.inert = true;
         root.setAttribute("aria-busy", "true");
       }
 

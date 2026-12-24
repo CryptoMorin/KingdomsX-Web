@@ -185,7 +185,7 @@ async function refreshOneServer(
     logError("status.manual_refresh_failed", error, { id });
 
     return json(
-      { error: "We couldn’t check the server’s status. Try again in a bit." },
+      { error: "We couldn't check the server's status. Try again in a bit." },
       503,
       NO_STORE_JSON_HEADERS
     );

@@ -16,6 +16,8 @@ const RUNTIME_MESSAGE_MACROS = new Set([
   "nationprefix",
   "spy"
 ]);
+const definitionsByConfig = new WeakMap();
+const macrosByIndex = new WeakMap();
 
 export function messageMacroContext(
   workspace,
@@ -25,6 +27,28 @@ export function messageMacroContext(
 ) {
   const configSession = findConfigSession(workspace, session);
   const languageSession = findLanguageSession(workspace, session, configSession);
+
+  return {
+    configFileName: configSession?.fileName ?? "",
+    languageFileName: languageSession?.fileName ?? "",
+    canValidate: Boolean(configSession) && (!guiLanguage(session?.fileName) || languageSession),
+    ...macroDefinitions(configSession, languageSession, fallbackLanguageOptions, fallbackConfigOptions)
+  };
+}
+
+// Every file of one language shares these so only an edited config or language file resolves them again
+function macroDefinitions(configSession, languageSession, fallbackLanguageOptions, fallbackConfigOptions) {
+  const configKey = configSession?.document.index ?? fallbackConfigOptions;
+  const languageKey = languageSession?.document.index ?? fallbackLanguageOptions;
+  const byLanguage = definitionsByConfig.get(configKey) ?? new WeakMap();
+  const cached = byLanguage.get(languageKey);
+
+  if (cached
+    && cached.configFileName === configSession?.fileName
+    && cached.languageFileName === languageSession?.fileName) {
+    return cached.resolved;
+  }
+
   const definitions = new Map();
   const references = new Map();
 
@@ -52,15 +76,19 @@ export function messageMacroContext(
   }
 
   const budget = { work: 0, length: 0 };
-
-  return {
-    configFileName: configSession?.fileName ?? "",
-    languageFileName: languageSession?.fileName ?? "",
-    canValidate: Boolean(configSession) && (!guiLanguage(session?.fileName) || languageSession),
+  const resolved = {
     definitions,
     values: resolveDefinitions(definitions, MESSAGE_MACRO, normalizeName, "$", budget),
     references: resolveDefinitions(references, MESSAGE_REFERENCE, normalizeReference, "$$", budget)
   };
+
+  byLanguage.set(languageKey, {
+    configFileName: configSession?.fileName,
+    languageFileName: languageSession?.fileName,
+    resolved
+  });
+  definitionsByConfig.set(configKey, byLanguage);
+  return resolved;
 }
 
 export function resolveMessageMacros(source, context) {
@@ -80,22 +108,32 @@ export function undefinedMessageMacroWarnings(index, context) {
     return [];
   }
 
-  const unknown = new Map();
+  return messageMacrosUsed(index)
+    .filter(({ name }) => !context.definitions.has(name))
+    .map(({ token, path }) =>
+      `${displayPath(path)} uses undefined macro ${token}. Add it under placeholders → variables in ${context.configFileName}, or under variables in this language file.`
+    );
+}
 
-  for (const entry of index?.entries ?? []) {
-    if (entry.container) {
-      continue;
+function messageMacrosUsed(index) {
+  if (!macrosByIndex.has(index)) {
+    const macros = new Map();
+
+    for (const entry of index.entries) {
+      if (entry.container) {
+        continue;
+      }
+
+      collectMacros(macros, entry.source, entry.path);
+      for (const item of entry.collectionItems ?? []) {
+        collectMacros(macros, item.source, entry.path);
+      }
     }
 
-    collectUnknownMacros(unknown, entry.source, entry.path, context.definitions);
-    for (const item of entry.collectionItems ?? []) {
-      collectUnknownMacros(unknown, item.source, entry.path, context.definitions);
-    }
+    macrosByIndex.set(index, [...macros.values()]);
   }
 
-  return [...unknown.values()].map(({ token, path }) =>
-    `${displayPath(path)} uses undefined macro ${token}. Add it under placeholders → variables in ${context.configFileName}, or under variables in this language file.`
-  );
+  return macrosByIndex.get(index);
 }
 
 function findConfigSession(workspace, session) {
@@ -125,10 +163,8 @@ function findLanguageSession(workspace, session, configSession) {
   const ownLanguage = /(?:^|\/)languages\/([^/]+)\.ya?ml$/i.exec(currentPath);
   const locale = (ownLanguage?.[1] ?? guiLanguage(currentPath)) || "en";
 
-  const candidates = (workspace?.files ?? []).filter((candidate) =>
-    new RegExp(`(?:^|/)languages/${escapeRegExp(locale)}\\.ya?ml$`, "i")
-      .test(normalizePath(candidate.fileName))
-  );
+  const languageFile = new RegExp(`(?:^|/)languages/${escapeRegExp(locale)}\\.ya?ml$`, "i");
+  const candidates = (workspace?.files ?? []).filter((candidate) => languageFile.test(normalizePath(candidate.fileName)));
 
   if (!candidates.length) {
     return ownLanguage ? session : null;
@@ -260,15 +296,15 @@ function replaceWithinPreviewLimit(source, pattern, replacement) {
   });
 }
 
-function collectUnknownMacros(target, source, path, definitions) {
+function collectMacros(target, source, path) {
   for (const match of String(source ?? "").matchAll(MESSAGE_MACRO)) {
     const name = normalizeName(match[1]);
 
-    if (!name || definitions.has(name) || RUNTIME_MESSAGE_MACROS.has(name) || target.has(name)) {
+    if (!name || RUNTIME_MESSAGE_MACROS.has(name) || target.has(name)) {
       continue;
     }
 
-    target.set(name, { token: match[0], path });
+    target.set(name, { name, token: match[0], path });
   }
 }
 

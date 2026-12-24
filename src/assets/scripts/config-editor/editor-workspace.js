@@ -80,6 +80,7 @@ import {
   defaultOptionsForResource,
   defaultOptionForFile,
   defaultOptionForDisplay,
+  GuidanceLoadError,
   schemaForFile,
   templateProfileForKey
 } from "./schema-registry.js";
@@ -102,6 +103,7 @@ import {
   createEditorContentNavigation,
   createEditorContentTransition
 } from "./editor-content-transition.js";
+import { afterFieldInput, hasUncommittedInput, keepFocus, trackFieldInput } from "./editor-focus.js";
 import { createStickyGroupHeaders } from "./sticky-group-headers.js";
 import { expressionProblem, parseAnchorName, parseAnchoredValue, parseImportedAnchor } from "./kingdoms-yaml.js";
 import { reusableSettingsCompatible } from "./reusable-settings.js";
@@ -112,9 +114,10 @@ import { changedSourceLineNumbers, describeChanges } from "./change-review.js";
 import { settingValueElements } from "./setting-value.js";
 import { createFileSession, fileSessionHasChanges } from "./file-session.js";
 import { appendDescriptionText } from "./description-links.js";
-import { miscUpgradeIds, workspaceRelationships } from "./workspace-dependencies.js";
+import { miscUpgradeIds } from "./workspace-dependencies.js";
 import { buildTemplatePresentation } from "./template-presentation.js";
 import { messageMacroContext, undefinedMessageMacroWarnings } from "./message-macros.js";
+import { crossFileWarnings, warningsCausedInUnchangedFiles } from "./review-warnings.js";
 import { MESSAGE_TITLE_STARTER_FIELDS } from "./message-entry.js";
 import {
   applyEditorSettings,
@@ -205,6 +208,8 @@ let previewSourceEditorPromise;
 const visualHistories = new WeakMap();
 const directMappingDrafts = new WeakMap();
 const sessionSchemas = new WeakMap();
+const semanticWarningsByIndex = new WeakMap();
+const namedSettingsByIndex = new WeakMap();
 let reviewWarningSequence = 0;
 let reviewWarningCache = null;
 let navigationOpener;
@@ -224,6 +229,7 @@ const editorContentTransition = createEditorContentTransition({
   sectionContent: elements.sectionContent,
   prefersReducedMotion: editorPrefersReducedMotion
 });
+trackFieldInput(elements.form, elements.guiSlotPane, elements.guiSoundHost);
 const stickyGroupHeaders = createStickyGroupHeaders({
   shell: elements.shell,
   scroll: elements.scroll,
@@ -1000,7 +1006,7 @@ window.addEventListener("keydown", (event) => {
 
   if (historyDirection && state.session && state.editorMode === "visual" && !usesNativeUndo(event.target)) {
     event.preventDefault();
-    if (!remoteWorkspaceIssue()?.locksEditor) {
+    if (!state.saving && !remoteWorkspaceIssue()?.locksEditor) {
       applyVisualHistory(historyDirection);
     }
     return;
@@ -1046,6 +1052,11 @@ function usesNativeUndo(target) {
   const field = target.closest("textarea, input");
 
   if (!field || field.readOnly || field.disabled) {
+    return false;
+  }
+
+  // Untouched settings have no typing to undo so the last edit is undone instead
+  if (field.closest("[data-option-path]") && !hasUncommittedInput(field)) {
     return false;
   }
 
@@ -1210,7 +1221,9 @@ async function prepareWorkspaceFileActivation(path) {
     defaultOptionsForResource("languages/en.yml"),
     defaultOptionsForResource("config.yml"),
     defaultOptionsForResource("misc-upgrades.yml")
-  ]);
+  ]).catch((error) => {
+    throw error instanceof GuidanceLoadError ? new GuidanceLoadError(error.cause, session.fileName) : error;
+  });
 
   const templatePresentation = buildTemplatePresentation({
     index: session.document.index,
@@ -1321,6 +1334,7 @@ async function activateWorkspaceFile(path, options = {}) {
 
 function rebuildStructure() {
   state.sections = buildFormStructure(state.session.document.index, state.schema?.schema);
+  state.sectionsIndex = state.session.document.index;
 
   for (const section of state.sections) {
     section.label = labelForSection(state.schema?.id, section.key, section.label);
@@ -1332,6 +1346,7 @@ function rebuildStructure() {
 }
 
 let effectivePreviewSequence = 0;
+let mutationRefreshSequence = 0;
 
 function workspaceViewsForCurrentFile() {
   if (!state.session || state.activeSchematicPath) {
@@ -1430,9 +1445,11 @@ function renderGuiSoundHost() {
   }
 
   elements.guiSoundHost.hidden = false;
-  elements.guiSoundHost.replaceChildren(
-    renderField(soundField, generalSection.fields.indexOf(soundField), generalSection.fields, generalSection)
-  );
+  keepFocus(elements.guiSoundHost, () => {
+    elements.guiSoundHost.replaceChildren(
+      renderField(soundField, generalSection.fields.indexOf(soundField), generalSection.fields, generalSection)
+    );
+  });
 }
 
 async function selectCommandPaletteItem(item) {
@@ -2788,7 +2805,7 @@ async function materializeEffectiveEntry(optionPath, label, { reveal = true } = 
 
     if (generatedCall) {
       await navigateToOption(generatedCall.path);
-      announce(`${label} uses shared values from “${entry.generatedBy}”. Edit its input values here, or make the reused values independent first.`, true, "Shared value unavailable");
+      announce(`${label} uses shared values from "${entry.generatedBy}". Edit its input values here, or make the reused values independent first.`, true, "Shared value unavailable");
       return;
     }
 
@@ -2808,7 +2825,7 @@ async function materializeEffectiveEntry(optionPath, label, { reveal = true } = 
     return;
   }
 
-  const source = entry.generated ? `the generated “${entry.generatedBy}” settings` : "a shared template";
+  const source = entry.generated ? `the generated "${entry.generatedBy}" settings` : "a shared template";
 
   if (!await confirmEditorAction({
     title: "Customize inherited settings?",
@@ -2955,11 +2972,7 @@ function renderWarnings() {
   const warnings = [
     ...state.session.document.warnings,
     ...relationshipWarnings,
-    ...semanticWarnings({
-      index: state.session.document.index,
-      schemaId: state.schema?.id,
-      sections: state.sections
-    }),
+    ...semanticSessionWarnings(state.session, state.schema),
     ...undefinedMessageMacroWarnings(state.session.document.index, state.messageMacros)
   ];
   elements.warnings.replaceChildren();
@@ -3090,6 +3103,10 @@ function sectionChangeCount(section) {
 }
 
 function renderActiveSection() {
+  keepFocus(elements.form, renderSectionContent);
+}
+
+function renderSectionContent() {
   const section = visibleSections().find((candidate) => candidate.key === state.activeSection);
   elements.form.replaceChildren();
   elements.sectionActions.replaceChildren();
@@ -3322,6 +3339,17 @@ function renderGroup(group, depth) {
 
   const content = element("div", "editor-group-content d-grid gap-3");
   content.hidden = collapsed;
+
+  // Expanding a group renders the section again
+  if (!collapsed) {
+    renderGroupContent(group, content, depth);
+  }
+
+  wrapper.append(header, meta, content);
+  return reusableSettingsNotice(group, wrapper) ?? wrapper;
+}
+
+function renderGroupContent(group, content, depth) {
   const overview = templateOwnerOverview(group.path);
 
   if (overview) {
@@ -3343,8 +3371,6 @@ function renderGroup(group, depth) {
   }
 
   renderOwnerContent(group, content, depth + 1);
-  wrapper.append(header, meta, content);
-  return reusableSettingsNotice(group, wrapper) ?? wrapper;
 }
 
 function renderOwnerContent(owner, container, groupDepth) {
@@ -3891,7 +3917,7 @@ async function revealAnchorDefinition(aliasEntry, name) {
       });
 
       if (opened) {
-        announce(`Showing shared value “${name}” in ${parent.fileName}.`, false, "Shared value located");
+        announce(`Showing shared value "${name}" in ${parent.fileName}.`, false, "Shared value located");
       }
 
       return;
@@ -3901,16 +3927,16 @@ async function revealAnchorDefinition(aliasEntry, name) {
 
     if (declaration) {
       navigateToOption(declaration.path);
-      announce(`“${name}” is imported from ${shared?.sharedOrigin || "a shared template"}. Open that template with these files to view its original values.`);
+      announce(`"${name}" is imported from ${shared?.sharedOrigin || "a shared template"}. Open that template with these files to view its original values.`);
       return;
     }
 
-    announce(`Shared value “${name}” was not found earlier in this file.`, true);
+    announce(`Shared value "${name}" was not found earlier in this file.`, true);
     return;
   }
 
   refreshAfterMutation(definition.path, { reveal: true });
-  announce(`Showing shared value “${name}”.`, false, "Shared value located");
+  announce(`Showing shared value "${name}".`, false, "Shared value located");
 }
 
 function renameAnchorDefinition(path, nextName, currentName = "") {
@@ -3919,14 +3945,14 @@ function renameAnchorDefinition(path, nextName, currentName = "") {
     const name = nextName.trim();
     state.session.exported = false;
     refreshAfterMutation(path, { reveal: true });
-    announce(`Renamed the shared value to “${name}” and updated every linked setting.`, false, "Shared value renamed");
+    announce(`Renamed the shared value to "${name}" and updated every linked setting.`, false, "Shared value renamed");
   } catch (error) {
     announce(error.message, true);
   }
 }
 
 async function removeAnchorDefinition(path, name) {
-  const warning = `Stop sharing “${name}”? Every linked setting will keep the same values as an independent copy.`;
+  const warning = `Stop sharing "${name}"? Every linked setting will keep the same values as an independent copy.`;
 
   if (!await confirmEditorAction({
     title: "Stop sharing this value?",
@@ -3940,7 +3966,7 @@ async function removeAnchorDefinition(path, name) {
     removeDocumentAnchor(state.session.document, path);
     state.session.exported = false;
     refreshAfterMutation(path, { reveal: true });
-    announce(`Stopped sharing “${name}”. Linked settings kept their current values as independent copies.`, false, "Sharing stopped");
+    announce(`Stopped sharing "${name}". Linked settings kept their current values as independent copies.`, false, "Sharing stopped");
   } catch (error) {
     announce(error.message, true);
   }
@@ -3956,7 +3982,7 @@ function detachAnchorReference(aliasEntry, name) {
       const shared = state.effectiveIndex?.byPath.get(pathKey(aliasEntry.path));
 
       if (shared?.sharedBy !== name || !shared.sharedDefinitionSource) {
-        throw new Error(`Shared value “${name}” could not be loaded from its original definition.`);
+        throw new Error(`Shared value "${name}" could not be loaded from its original definition.`);
       }
 
       detachDocumentAliasSource(
@@ -3969,7 +3995,7 @@ function detachAnchorReference(aliasEntry, name) {
 
     state.session.exported = false;
     refreshAfterMutation(aliasEntry.path, { reveal: true });
-    announce(`Unlinked “${name}”. This setting now has its own independent copy.`, false, "Value unlinked");
+    announce(`Unlinked "${name}". This setting now has its own independent copy.`, false, "Value unlinked");
   } catch (error) {
     announce(error.message, true);
   }
@@ -3984,7 +4010,7 @@ function detachListAnchorReference(target, name) {
     );
     state.session.exported = false;
     refreshAfterMutation(target.path, { reveal: true });
-    announce(`Unlinked “${name}”. This list item now has its own independent value.`, false, "Value unlinked");
+    announce(`Unlinked "${name}". This list item now has its own independent value.`, false, "Value unlinked");
   } catch (error) {
     announce(error.message, true);
   }
@@ -3993,7 +4019,7 @@ function detachListAnchorReference(target, name) {
 async function removeListAnchorDefinition(target, name) {
   if (!await confirmEditorAction({
     title: "Stop sharing this list item?",
-    message: `Stop sharing “${name}”? Every linked list item will keep the same independent value.`,
+    message: `Stop sharing "${name}"? Every linked list item will keep the same independent value.`,
     confirmLabel: "Stop sharing"
   })) {
     return;
@@ -4007,7 +4033,7 @@ async function removeListAnchorDefinition(target, name) {
     );
     state.session.exported = false;
     refreshAfterMutation(target.path, { reveal: true });
-    announce(`Stopped sharing “${name}”. Linked list items kept independent copies.`, false, "Sharing stopped");
+    announce(`Stopped sharing "${name}". Linked list items kept independent copies.`, false, "Sharing stopped");
   } catch (error) {
     announce(error.message, true);
   }
@@ -4021,12 +4047,12 @@ function revealListAnchorDefinition(target, name) {
   ).find((candidate) => candidate.name === name);
 
   if (!definition) {
-    announce(`Shared value “${name}” was not found earlier in this file.`, true);
+    announce(`Shared value "${name}" was not found earlier in this file.`, true);
     return;
   }
 
   navigateToOption(definition.path);
-  announce(`Showing the list that defines “${name}”${Number.isInteger(definition.itemIndex) ? ` at item ${definition.itemIndex + 1}` : ""}.`, false, "Shared value located");
+  announce(`Showing the list that defines "${name}"${Number.isInteger(definition.itemIndex) ? ` at item ${definition.itemIndex + 1}` : ""}.`, false, "Shared value located");
 }
 
 function resolveListAnchorSource(target, name) {
@@ -4141,15 +4167,9 @@ function reusableSettingsDefinitionsBefore(currentEntry) {
   const index = state.session.document.index;
   const targetShape = reusableValueShape(currentEntry, index);
 
-  for (const entry of index.entries) {
+  for (const { entry, name } of namedSettings(index)) {
     if (entry.line >= currentEntry.line) {
       break;
-    }
-
-    const name = parseAnchorName(entry.source);
-
-    if (!name || entry.syntax?.kind === "function-declaration") {
-      continue;
     }
 
     if (reusableValueShape(entry, index) !== targetShape) {
@@ -4165,6 +4185,17 @@ function reusableSettingsDefinitionsBefore(currentEntry) {
   }
 
   return [...definitions.values()];
+}
+
+function namedSettings(index) {
+  if (!namedSettingsByIndex.has(index)) {
+    namedSettingsByIndex.set(index, index.entries
+      .filter((entry) => entry.syntax?.kind !== "function-declaration")
+      .map((entry) => ({ entry, name: parseAnchorName(entry.source) }))
+      .filter(({ name }) => name));
+  }
+
+  return namedSettingsByIndex.get(index);
 }
 
 function valueShapeLabel(entry) {
@@ -4268,7 +4299,7 @@ function useSavedSettings(event) {
     state.session.exported = false;
     closeUseSavedDialog();
     refreshAfterMutation(path, { reveal: true });
-    announce(`This setting is now linked to “${name}”.`);
+    announce(`This setting is now linked to "${name}".`);
   } catch (error) {
     announce(error.message, true);
   }
@@ -4319,7 +4350,7 @@ function createReusableSettings(event) {
     state.session.exported = false;
     closeAnchorDialog();
     refreshAfterMutation(path, { reveal: true });
-    announce(`Created shared value “${name}”.`, false, "Shared value created");
+    announce(`Created shared value "${name}".`, false, "Shared value created");
   } catch (error) {
     announce(error.message, true);
   }
@@ -4403,17 +4434,19 @@ async function updateOption(optionPath, replacement, { literal = false, renderDe
     }
 
     session.exported = false;
+    recordVisualHistory(visualHistoryFor(), session.document, optionPath);
+    // An older copy left in the code editor would count as a pending code change
+    sourceEditor?.sync(session);
+    renderStatus();
+    const refresh = ++mutationRefreshSequence;
+    const section = state.activeSection;
 
-    if (renderDelay > 0) {
-      recordVisualHistory(visualHistoryFor(), session.document, optionPath);
-      window.setTimeout(() => {
-        if (state.session === session) {
-          refreshAfterMutation(optionPath, { recordHistory: false });
-        }
-      }, renderDelay);
-    } else {
-      refreshAfterMutation(optionPath);
-    }
+    // A change event fires before focus reaches the next control
+    window.setTimeout(() => afterFieldInput(() => {
+      if (state.session === session && refresh === mutationRefreshSequence) {
+        refreshAfterMutation(optionPath, { recordHistory: false, keepSection: state.activeSection !== section });
+      }
+    }), renderDelay);
 
     return true;
   } catch (error) {
@@ -4474,7 +4507,7 @@ function riskyChangeWarning(path, replacement) {
     const option = state.defaultConfigOptions.find((candidate) => pathKey(candidate.path) === pathKey(warningPath));
 
     if (!option?.comments?.length) {
-      throw new Error(`The default config warning for “${warningPath.join(".")}” is unavailable. Reload the editor before changing this setting.`);
+      throw new Error(`The default config warning for "${warningPath.join(".")}" is unavailable. Reload the editor before changing this setting.`);
     }
 
     return option.comments.join(" ");
@@ -4575,7 +4608,9 @@ async function removeOption(optionPath, slotCount = 0) {
   }
 }
 
-function refreshAfterMutation(optionPath, { reveal = false, recordHistory = true } = {}) {
+function refreshAfterMutation(optionPath, { reveal = false, recordHistory = true, keepSection = false } = {}) {
+  mutationRefreshSequence += 1;
+
   if (recordHistory) {
     recordVisualHistory(visualHistoryFor(), state.session.document, optionPath);
   }
@@ -4592,12 +4627,15 @@ function refreshAfterMutation(optionPath, { reveal = false, recordHistory = true
 
   rebuildStructure();
 
-  const desiredSection = sectionKeyForPath(optionPath, state.sections)
-    || sectionKeyForPath(optionPath, previousSections);
+  if (!keepSection) {
+    const desiredSection = sectionKeyForPath(optionPath, state.sections)
+      || sectionKeyForPath(optionPath, previousSections);
 
-  state.activeSection = state.sections.some((section) => section.key === desiredSection)
-    ? desiredSection
-    : state.sections[0]?.key ?? "";
+    state.activeSection = state.sections.some((section) => section.key === desiredSection)
+      ? desiredSection
+      : state.sections[0]?.key ?? "";
+  }
+
   state.effectiveIndex = state.session.document.index;
   state.templatePresentation = buildTemplatePresentation({
     index: state.session.document.index,
@@ -4657,36 +4695,56 @@ function refreshEffectivePreview() {
   const session = state.session;
   const sequence = ++effectivePreviewSequence;
   effectiveIndexForSession(state.workspace, session, { templateProfileForKey }).then((index) => {
-    if (sequence !== effectivePreviewSequence || state.session !== session) {
-      return;
-    }
-
-    if (index === session.document.index && state.effectiveIndex === index) {
-      return;
-    }
-
-    state.effectiveIndex = index;
-    state.templatePresentation = buildTemplatePresentation({
-      index: session.document.index,
-      effectiveIndex: index,
-      workspace: state.workspace,
-      session
+    afterFieldInput(() => {
+      if (sequence === effectivePreviewSequence && state.session === session) {
+        renderEffectivePreview(session, index);
+      }
     });
-    const editable = workspaceEditable();
-    const views = workspaceViewsForCurrentFile();
-    renderWorkspaceViews(views);
-
-    if (state.activeWorkspaceView || state.guiPreviewExpanded) {
-      renderActiveWorkspaceView(editable, views);
-      return;
-    }
-
-    renderActiveSection();
   }).catch(() => {
     if (sequence === effectivePreviewSequence && state.session === session) {
       state.effectiveIndex = session.document.index;
     }
   });
+}
+
+function renderEffectivePreview(session, index) {
+  // Files without inherited or shared values already show everything
+  if (state.effectiveIndex === session.document.index && sameEntries(index, session.document.index)) {
+    return;
+  }
+
+  state.effectiveIndex = index;
+  state.templatePresentation = buildTemplatePresentation({
+    index: session.document.index,
+    effectiveIndex: index,
+    workspace: state.workspace,
+    session
+  });
+  const editable = workspaceEditable();
+  const views = workspaceViewsForCurrentFile();
+  renderWorkspaceViews(views);
+
+  if (state.activeWorkspaceView || state.guiPreviewExpanded) {
+    renderActiveWorkspaceView(editable, views);
+    return;
+  }
+
+  renderActiveSection();
+}
+
+function sameEntries(left, right) {
+  return left.entries.length === right.entries.length
+    && left.entries.every((entry, position) => {
+      const other = right.entries[position];
+
+      return entry.source === other.source
+        && samePath(entry.path, other.path)
+        && sameItems(entry.collectionItems ?? [], other.collectionItems ?? []);
+    });
+}
+
+function sameItems(left, right) {
+  return left.length === right.length && left.every((item, position) => item.source === right[position].source);
 }
 
 function expandOptionPath(optionPath) {
@@ -5314,7 +5372,7 @@ function openMappingDialog(group, { guiSlot = null } = {}) {
   }
 
   for (const template of state.mappingTemplates) {
-    elements.mappingTemplate.append(selectOption(`Duplicate “${labelForKey(template.key)}”`, template.key));
+    elements.mappingTemplate.append(selectOption(`Duplicate "${labelForKey(template.key)}"`, template.key));
   }
 
   elements.mappingTemplateField.hidden = state.mappingTemplates.length === 0;
@@ -5631,37 +5689,38 @@ function cachedSessionSchema(session) {
   return { hit: false, schema: null };
 }
 
-function sessionReviewWarnings(session, schema) {
-  const active = session === state.session;
-  const sections = active && schema?.id === state.schema?.id
-    ? state.sections
-    : buildFormStructure(session.document.index, schema?.schema);
-  const macroContext = active && state.messageMacros
-    ? state.messageMacros
-    : messageMacroContext(
-      state.workspace,
-      session,
-      state.defaultLanguageOptions,
-      state.defaultConfigOptions
-    );
-  const relationships = active && state.templatePresentation?.relationships
-    ? state.templatePresentation.relationships
-    : workspaceRelationships(state.workspace, session);
+function semanticSessionWarnings(session, schema) {
+  const { index } = session.document;
+  const cached = semanticWarningsByIndex.get(index);
 
-  return [
-    ...session.document.warnings,
-    ...semanticWarnings({
-      index: session.document.index,
-      schemaId: schema?.id,
-      sections
-    }),
-    ...undefinedMessageMacroWarnings(session.document.index, macroContext),
-    ...relationships.warnings
-  ].map((message) => ({ fileName: session.fileName, message }));
+  if (cached && cached.schemaId === schema?.id) {
+    return cached.warnings;
+  }
+
+  const sections = state.sectionsIndex === index && schema?.id === state.schema?.id
+    ? state.sections
+    : buildFormStructure(index, schema?.schema);
+  const warnings = semanticWarnings({ index, schemaId: schema?.id, sections });
+  semanticWarningsByIndex.set(index, { schemaId: schema?.id, warnings });
+  return warnings;
 }
 
-async function collectWorkspaceWarnings(sessions = state.workspace.files) {
-  const analyses = await Promise.all(sessions.map(async (session) => {
+function reviewWarningDefaults() {
+  return { languageOptions: state.defaultLanguageOptions, configOptions: state.defaultConfigOptions };
+}
+
+function workspaceReviewWarnings(changedSessions) {
+  const warnings = changedSessions.flatMap(({ session, schema }) => [
+    ...session.document.warnings,
+    ...semanticSessionWarnings(session, schema),
+    ...crossFileWarnings(state.workspace, session, reviewWarningDefaults())
+  ].map((message) => ({ fileName: session.fileName, message })));
+
+  return [...warnings, ...warningsCausedInUnchangedFiles(state.workspace, reviewWarningDefaults())];
+}
+
+async function collectWorkspaceWarnings(changedSessions) {
+  const analyses = await Promise.all(changedSessions.map(async (session) => {
     const cached = cachedSessionSchema(session);
 
     if (cached.hit) {
@@ -5679,7 +5738,7 @@ async function collectWorkspaceWarnings(sessions = state.workspace.files) {
     return { session, schema };
   }));
 
-  return analyses.flatMap(({ session, schema }) => sessionReviewWarnings(session, schema));
+  return workspaceReviewWarnings(analyses);
 }
 
 function reviewWarningSnapshot(changedSessions) {
@@ -5738,7 +5797,7 @@ function refreshReviewWarnings() {
   const workspace = state.workspace;
   const changedSessions = workspace ? workspace.files.filter(fileSessionHasChanges) : [];
 
-  if (!workspace || !changedSessions.length) {
+  if (!changedSessions.length && !workspace?.removedFiles.size) {
     reviewWarningSequence += 1;
     reviewWarningCache = null;
     renderReviewWarningBadge(0);
@@ -5758,7 +5817,7 @@ function refreshReviewWarnings() {
   }));
 
   if (resolvedSchemas.every((entry) => entry.hit)) {
-    const warnings = resolvedSchemas.flatMap(({ session, schema }) => sessionReviewWarnings(session, schema));
+    const warnings = workspaceReviewWarnings(resolvedSchemas);
     reviewWarningSequence += 1;
     reviewWarningCache = { snapshot, count: warnings.length };
     renderReviewWarningBadge(warnings.length);
@@ -5845,7 +5904,7 @@ async function saveCurrentWorkspace() {
 
     if (warnings.length && !await confirmEditorAction({
       title: remoteSave ? "Save with warnings?" : "Download with warnings?",
-      message: `${pluralize(warnings.length, "warning")} still need review in the changed configs. ${action[0].toLocaleUpperCase("en-US")}${action.slice(1)} anyway?`,
+      message: `${pluralize(warnings.length, "warning")} still ${warnings.length === 1 ? "needs" : "need"} review. ${action[0].toLocaleUpperCase("en-US")}${action.slice(1)} anyway?`,
       confirmLabel: remoteSave ? "Save anyway" : "Download anyway"
     })) {
       return;
@@ -5860,8 +5919,10 @@ async function saveCurrentWorkspace() {
       const revision = await remoteSession.save(bytes, state.workspace.remoteRevision);
       await clearRemoteDraft(state.draftRecovery);
       acceptRemoteWorkspaceSave(state.workspace, bytes, revision);
-      renderWorkspaceFiles();
-      renderStatus();
+      // Older steps describe their changes against the version before this save
+      state.workspace.files.forEach((session) => visualHistories.delete(session));
+      synchronizeVisualHistory(state.session);
+      renderWorkspace();
       announce("The server applied the edited configs.", false, "Server configs saved");
       return;
     }

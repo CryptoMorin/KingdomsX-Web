@@ -5,6 +5,7 @@ import fullIndex from "../../../data/config-editor/latest/full/index.json";
 import { defaultDescriptorForFile, inferSchemaDescriptor } from "./schema-files.js";
 import { attachSchemaReferences } from "./editor-schema.js";
 import { editorOverrides } from "./editor-overrides.js";
+import { pathKey } from "./yaml-path.js";
 
 const dataModules = import.meta.glob([
   "../../../data/config-editor/latest/default--*.json",
@@ -15,12 +16,20 @@ const dataModules = import.meta.glob([
 ]);
 const fullSchemaById = new Map(fullIndex.schemas.map((entry) => [entry.id, entry]));
 const fullSchemaCache = new Map();
+const defaultsByPath = new WeakMap();
 
 const schemaRegistry = {
   files: [...registry.files, ...addonCatalog.files],
   defaults: [...registry.defaults, ...catalog.defaults, ...addonCatalog.defaults],
   schemas: [...registry.schemas, ...addonCatalog.schemas]
 };
+
+export class GuidanceLoadError extends Error {
+  constructor(cause, fileName = "") {
+    const subject = fileName ? `Config guidance for "${fileName}"` : "Config guidance";
+    super(`${subject} could not be loaded. Check your connection and try again, or reload the editor.`, { cause });
+  }
+}
 
 export async function schemaForFile(fileName, index) {
   if (isUnresolvedModule(index)) {
@@ -43,7 +52,7 @@ export async function schemaForFile(fileName, index) {
   const schema = await loadFullSchema(schemaId);
 
   if (!schema) {
-    throw new Error(`Config guidance is unavailable for “${fileName}”. Reload the editor and try again.`);
+    throw new Error(`Config guidance is unavailable for "${fileName}". Reload the editor and try again.`);
   }
 
   const [ItemStack, ItemMatcher, Entity] = await Promise.all([
@@ -103,9 +112,18 @@ function isUnresolvedModule(index) {
 }
 
 export function defaultOptionForFile(loadedSchema, path) {
-  return loadedSchema?.defaults.find((option) =>
-    option.path.length === path.length && option.path.every((segment, index) => segment === path[index])
-  ) ?? null;
+  if (!loadedSchema) {
+    return null;
+  }
+
+  if (!defaultsByPath.has(loadedSchema.defaults)) {
+    // The first of two options with the same path wins
+    defaultsByPath.set(loadedSchema.defaults, new Map(
+      loadedSchema.defaults.toReversed().map((option) => [pathKey(option.path), option])
+    ));
+  }
+
+  return defaultsByPath.get(loadedSchema.defaults).get(pathKey(path)) ?? null;
 }
 
 export function defaultOptionForDisplay(loadedSchema, path) {
@@ -171,7 +189,11 @@ async function loadCanonicalFullSchema(schemaId) {
   }
 
   if (!fullSchemaCache.has(schemaId)) {
-    fullSchemaCache.set(schemaId, loadData(descriptor.fileName, "full").then((document) => document.schema));
+    fullSchemaCache.set(schemaId, loadData(descriptor.fileName, "full").then((document) => document.schema)
+      .catch((error) => {
+        fullSchemaCache.delete(schemaId);
+        throw error;
+      }));
   }
 
   return fullSchemaCache.get(schemaId);
@@ -202,10 +224,12 @@ async function loadData(fileName, root = "profile") {
   }
 
   if (!modulePath) {
-    throw new Error(`Config guidance is unavailable for “${fileName}”. Reload the editor and try again.`);
+    throw new Error(`Config guidance is unavailable for "${fileName}". Reload the editor and try again.`);
   }
 
-  const module = await dataModules[modulePath]();
-
-  return module.default;
+  try {
+    return (await dataModules[modulePath]()).default;
+  } catch (error) {
+    throw new GuidanceLoadError(error);
+  }
 }

@@ -150,15 +150,23 @@ export function moreActionsMenu(items, label) {
   toggleIcon.setAttribute("aria-hidden", "true");
   toggle.append(toggleIcon);
   const list = element("div", "dropdown-menu dropdown-menu-end editor-more-actions-menu");
+  // Large sections have thousands of these menus so their items wait for the first open
+  toggle.addEventListener("show.bs.dropdown", () => list.append(...moreActionItems(items)), { once: true });
+  menu.append(toggle, list);
+  return menu;
+}
+
+function moreActionItems(items) {
+  const nodes = [];
   let previousDanger = false;
 
   for (const item of items) {
     const { label: itemLabel, icon: iconClass, action, description, danger = false } = item;
 
-    if (danger && list.childElementCount && !previousDanger) {
+    if (danger && nodes.length && !previousDanger) {
       const divider = element("div", "editor-more-actions-divider");
       divider.setAttribute("role", "separator");
-      list.append(divider);
+      nodes.push(divider);
     }
 
     const button = element("button", "dropdown-item editor-more-actions-item d-grid w-100 border-0 text-start");
@@ -175,10 +183,9 @@ export function moreActionsMenu(items, label) {
 
     button.append(icon, copy);
     button.addEventListener("click", action);
-    list.append(button);
+    nodes.push(button);
     previousDanger = danger;
   }
 
-  menu.append(toggle, list);
-  return menu;
+  return nodes;
 }

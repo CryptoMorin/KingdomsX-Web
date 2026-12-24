@@ -408,7 +408,7 @@ export function messageInsertToolbar(input, onInput, suggestedSource = "", addit
         `%${name}@kingdoms_placeholder%`,
         help
       ])]],
-      "Replace “placeholder” with the placeholder name."
+      'Replace "placeholder" with the placeholder name.'
     ]
   );
 
