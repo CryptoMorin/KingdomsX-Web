@@ -85,10 +85,6 @@
     grid-row: 1;
   }
 
-  .editor-tools {
-    grid-template-columns: minmax(14rem, 1fr) auto;
-  }
-
   .editor-available-controls {
     max-width: none;
   }
@@ -491,10 +487,6 @@
 
   .editor-review-button.has-warnings > i {
     display: none;
-  }
-
-  .editor-tools {
-    grid-template-columns: minmax(0, 1fr) auto;
   }
 
   .editor-search input {

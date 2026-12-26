@@ -66,6 +66,8 @@ export function queryWorkspaceElements(root = document) {
     mobileGroupPin: root.querySelector("[data-editor-mobile-group-pin]"),
     viewModes: root.querySelectorAll("[data-view-mode]"),
     viewResults: root.querySelector("[data-view-results]"),
+    visualUndo: root.querySelector("[data-visual-undo]"),
+    visualRedo: root.querySelector("[data-visual-redo]"),
     collapseGroups: root.querySelector("[data-collapse-groups]"),
     expandGroups: root.querySelector("[data-expand-groups]"),
     viewsPanel: root.querySelector("[data-editor-views-panel]"),

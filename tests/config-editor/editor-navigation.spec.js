@@ -18,6 +18,51 @@ const resourcePoints = [
   ""
 ].join("\n");
 
+test("Visual history follows the open file and shares keyboard edits @responsive", async ({ page }) => {
+  await openEditorWorkspace(page, [
+    { name: "claims.yml", mimeType: "text/yaml", buffer: Buffer.from("distance: 1\n") },
+    { name: "turrets.yml", mimeType: "text/yaml", buffer: Buffer.from("effects: {}\n") }
+  ]);
+
+  const undo = page.getByRole("button", { name: "Undo last edit" });
+  const redo = page.getByRole("button", { name: "Redo last edit" });
+  const distance = page.locator(`[data-option-path='["distance"]'] input`);
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+  await distance.fill("3");
+  await distance.press("Enter");
+  await undo.click();
+  await expect(distance).toHaveValue("1");
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeFocused();
+
+  await openWorkspaceFile(page, "turrets.yml");
+  await expect(redo).toBeDisabled();
+  await openWorkspaceFile(page, "claims.yml");
+  await redo.click();
+  await expect(distance).toHaveValue("3");
+  await expect(redo).toBeDisabled();
+
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(distance).toHaveValue("1");
+  await expect(redo).toBeEnabled();
+  await distance.fill("4");
+  await distance.press("Enter");
+  await expect(redo).toBeDisabled();
+  await expect(undo).toBeEnabled();
+
+  // Activate Undo without moving focus out of the input first
+  await distance.fill("5");
+  await undo.evaluate((button) => button.click());
+  await expect(distance).toHaveValue("4");
+  await undo.focus();
+  await page.keyboard.down("Enter");
+  await expect(redo).toBeFocused();
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(distance).toHaveValue("1");
+});
+
 test("navigation works as an accessible drawer and desktop sidebar", async ({ page }) => {
   const pageErrors = capturePageErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });

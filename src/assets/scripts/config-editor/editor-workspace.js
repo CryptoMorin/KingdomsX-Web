@@ -867,6 +867,27 @@ elements.previewSourceDetails.addEventListener("toggle", () => {
 });
 elements.search.addEventListener("input", () => updateView({ query: elements.search.value }));
 elements.clearSearch.addEventListener("click", () => updateView({ query: "", focusSearch: true }));
+for (const [button, direction] of [[elements.visualUndo, -1], [elements.visualRedo, 1]]) {
+  button.addEventListener("keydown", (event) => {
+    // Holding Enter must not reverse the edit when focus moves to the other button
+    if (event.key === "Enter" && event.repeat) {
+      event.preventDefault();
+    }
+  });
+  button.addEventListener("click", () => {
+    const field = document.activeElement;
+
+    if (hasUncommittedInput(field)) {
+      field.blur();
+      if (document.querySelector("dialog[open]")) {
+        return;
+      }
+    }
+
+    applyVisualHistory(direction);
+  });
+}
+
 elements.viewModes.forEach((button) => button.addEventListener("click", () => {
   updateView({ mode: button.dataset.viewMode });
 }));
@@ -1006,9 +1027,7 @@ window.addEventListener("keydown", (event) => {
 
   if (historyDirection && state.session && state.editorMode === "visual" && !usesNativeUndo(event.target)) {
     event.preventDefault();
-    if (!state.saving && !remoteWorkspaceIssue()?.locksEditor) {
-      applyVisualHistory(historyDirection);
-    }
+    applyVisualHistory(historyDirection);
     return;
   }
 
@@ -4678,7 +4697,22 @@ function synchronizeVisualHistory(session) {
   return history;
 }
 
+function canUseVisualHistory() {
+  return !editorBusy && !state.saving && !state.activeSchematicPath && workspaceEditable();
+}
+
+function renderVisualHistory() {
+  const history = visualHistories.get(state.session);
+  const disabled = !history || !canUseVisualHistory();
+  elements.visualUndo.disabled = disabled || history.index === 0;
+  elements.visualRedo.disabled = disabled || history.index === history.entries.length - 1;
+}
+
 function applyVisualHistory(direction) {
+  if (!canUseVisualHistory()) {
+    return;
+  }
+
   const step = moveVisualHistory(visualHistoryFor(), direction);
 
   if (!step) {
@@ -4687,7 +4721,14 @@ function applyVisualHistory(direction) {
 
   restoreVisualHistory(state.session.document, step.snapshot);
   state.session.exported = false;
+  const focused = document.activeElement;
   refreshAfterMutation(step.optionPath, { recordHistory: false });
+  if (focused === elements.visualUndo && elements.visualUndo.disabled) {
+    elements.visualRedo.focus({ preventScroll: true });
+  } else if (focused === elements.visualRedo && elements.visualRedo.disabled) {
+    elements.visualUndo.focus({ preventScroll: true });
+  }
+
   announce(direction < 0 ? "Undid the last edit." : "Redid the last edit.", false, direction < 0 ? "Change undone" : "Change redone");
 }
 
@@ -6009,6 +6050,7 @@ function renderStatus() {
   }
 
   elements.changeStatus.classList.toggle("has-changes", summary.changes > 0 && !remoteIssue);
+  renderVisualHistory();
   renderSaveAction();
   refreshReviewWarnings();
   renderLockedWorkspace();
@@ -6246,6 +6288,7 @@ function setBusy(busy, message = "") {
   document.body.classList.toggle("editor-is-busy", busy);
   document.body.setAttribute("aria-busy", String(busy));
   elements.navigationToggle.disabled = busy;
+  renderVisualHistory();
   renderSaveAction();
 
   if (busy && message) {

@@ -1581,6 +1581,11 @@ html[data-editor-text-size="large"] :is(.config-editor, .editor-dialog) :is(
   color: var(--muted);
 }
 
+.editor-icon-button:disabled {
+  pointer-events: none;
+  opacity: 0.45;
+}
+
 .editor-icon-button:hover,
 .editor-icon-button:focus-visible {
   color: var(--amber);

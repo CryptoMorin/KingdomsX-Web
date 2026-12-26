@@ -155,6 +155,7 @@ test("editor sends encrypted configs through the real Worker and receives the sa
   await expect(page.locator("[data-editor-shell]")).toHaveJSProperty("inert", false);
   await expect(page.locator("[data-change-status]")).toHaveText("Saved to server");
   await expect(page.locator(".editor-setting.is-changed")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
   await page.locator(".editor-switch").first().click();
   await expect(page.getByRole("switch", { name: "Check: Off" })).not.toBeChecked();
 
@@ -167,6 +168,7 @@ test("editor sends encrypted configs through the real Worker and receives the sa
 
   await expect(saveButton).toBeDisabled();
 
+  await expect(page.getByRole("button", { name: "Redo last edit" })).toBeEnabled();
   await loadNewerSave.click();
   await acknowledgeExperimentalEditor(stalePage);
   await stalePage.locator("[data-editor-workspace]").waitFor({ state: "visible" });

@@ -650,11 +650,18 @@ html[data-editor-session-pending] [data-editor-session-loading] {
   position: sticky;
   z-index: 40;
   top: var(--editor-header-offset, 0px);
-  grid-template-columns: minmax(18rem, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  container-type: inline-size;
   border-bottom: 0.0625rem solid var(--editor-panel-border);
   background: rgba(7, 16, 25, 0.45);
   -webkit-backdrop-filter: blur(1.5rem);
   backdrop-filter: blur(1.5rem);
+}
+
+@container (max-width: 30rem) {
+  .editor-view-results {
+    display: none;
+  }
 }
 
 .editor-search {

@@ -325,7 +325,11 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
               <button class="editor-search-clear place-items-center d-grid flex-shrink-0 p-0 border-0 bg-transparent" type="button" aria-label="Clear search" data-clear-search hidden><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="editor-view-actions editor-control-hint d-flex align-items-center justify-content-end gap-2">
-              <span class="d-none d-sm-inline" data-view-results>All settings</span>
+              <span class="editor-view-results" data-view-results>All settings</span>
+              <div class="d-inline-flex gap-1" role="group" aria-label="Edit history">
+                <button class="editor-icon-button editor-interactive-surface d-inline-grid" type="button" title="Undo last edit (CTRL+Z)" aria-label="Undo last edit" data-visual-undo disabled><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button>
+                <button class="editor-icon-button editor-interactive-surface d-inline-grid" type="button" title="Redo last edit (CTRL+Y or CTRL+Shift+Z)" aria-label="Redo last edit" data-visual-redo disabled><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
+              </div>
               <div class="editor-view-overflow editor-more-actions dropdown" data-view-overflow>
                 <button class="editor-icon-button editor-interactive-surface d-grid" type="button" title="More view actions" aria-label="More view actions" aria-expanded="false" data-bs-toggle="dropdown" data-bs-auto-close="true">
                   <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i>

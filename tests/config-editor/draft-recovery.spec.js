@@ -430,10 +430,13 @@ test("expired remote session locks GUI Studio edits while preserving read-only i
   await page.locator('[data-slot="4"]').click();
   const slotPane = page.locator("[data-gui-slot-pane]");
   await slotPane.locator(".editor-gui-inspector .editor-switch").first().click();
+  const undo = page.getByRole("button", { name: "Undo last edit" });
+  await expect(undo).toBeEnabled();
 
   await page.clock.setFixedTime(expiresAt);
   await page.locator("[data-session-ended-dialog]").getByRole("button", { name: "Keep browsing" }).click();
 
+  await expect(undo).toBeDisabled();
   await expect(slotPane.locator(".editor-gui-inspector input").first()).toBeDisabled();
   await expect(page.locator('[data-gui-tool="paint"]')).toBeDisabled();
 
