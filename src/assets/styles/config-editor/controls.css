@@ -339,6 +339,10 @@
     inset 0 0.0625rem 0 var(--white-tint-05);
 }
 
+.editor-view-overflow .editor-more-actions-menu {
+  max-height: calc(100dvh - var(--editor-header-offset, 0px) - var(--editor-tools-offset, 0px) - 0.5rem);
+}
+
 .editor-more-actions:has(.editor-more-actions-menu.show) > .editor-icon-button {
   border-color: rgba(251, 176, 59, 0.525);
   background: var(--amber-tint-10);

@@ -80,6 +80,7 @@ import {
   defaultOptionsForResource,
   defaultOptionForFile,
   defaultOptionForDisplay,
+  defaultOptionsForDisplay,
   GuidanceLoadError,
   schemaForFile,
   templateProfileForKey
@@ -107,7 +108,7 @@ import { afterFieldInput, hasUncommittedInput, keepFocus, trackFieldInput } from
 import { createStickyGroupHeaders } from "./sticky-group-headers.js";
 import { expressionProblem, parseAnchorName, parseAnchoredValue, parseImportedAnchor } from "./kingdoms-yaml.js";
 import { reusableSettingsCompatible } from "./reusable-settings.js";
-import { filterSections, firstMatchingFieldPath } from "./view-filter.js";
+import { filterSections, firstMatchingFieldPath, hasComparableDefaults } from "./view-filter.js";
 import { typeAtPath, unwrapNullable } from "./schema-types.js";
 import { semanticWarnings } from "./semantic-validation.js";
 import { changedSourceLineNumbers, describeChanges } from "./change-review.js";
@@ -889,7 +890,7 @@ for (const [button, direction] of [[elements.visualUndo, -1], [elements.visualRe
 }
 
 elements.viewModes.forEach((button) => button.addEventListener("click", () => {
-  updateView({ mode: button.dataset.viewMode });
+  updateView({ mode: button.dataset.viewMode, query: "" });
 }));
 elements.collapseGroups.addEventListener("click", collapseVisibleGroups);
 elements.expandGroups.addEventListener("click", () => {
@@ -2883,13 +2884,7 @@ function updateView({ query = state.query, mode = state.viewMode, focusSearch = 
     state.activeWorkspaceView = "";
   }
 
-  const firstMatch = state.query
-    ? firstMatchingFieldPath(state.sections, {
-      query: state.query,
-      mode: state.viewMode,
-      changed: optionChanged
-    })
-    : null;
+  const firstMatch = state.query ? firstMatchingFieldPath(state.sections, viewOptions()) : null;
 
   if (firstMatch) {
     state.activeWorkspaceView = "";
@@ -2934,6 +2929,11 @@ function renderViewControls() {
   elements.clearSearch.hidden = !state.query;
   elements.viewModes.forEach((button) => {
     const active = button.dataset.viewMode === state.viewMode;
+
+    if (button.dataset.viewMode === "customized") {
+      button.hidden = !active && !hasComparableDefaults(state.sections, displayDefaults);
+    }
+
     button.setAttribute("aria-pressed", String(active));
   });
 
@@ -2945,12 +2945,21 @@ function renderViewControls() {
     : `${total.toLocaleString()} settings`;
 }
 
-function visibleSections() {
-  return filterSections(state.sections, {
+function displayDefaults(path) {
+  return defaultOptionsForDisplay(state.schema, path);
+}
+
+function viewOptions() {
+  return {
     query: state.query,
     mode: state.viewMode,
-    changed: optionChanged
-  });
+    changed: optionChanged,
+    defaultOptions: displayDefaults
+  };
+}
+
+function visibleSections() {
+  return filterSections(state.sections, viewOptions());
 }
 
 function ensureVisibleSection() {
@@ -3131,12 +3140,16 @@ function renderSectionContent() {
   elements.sectionActions.replaceChildren();
 
   if (!section) {
-    elements.sectionTitle.textContent = "No matching settings";
+    const customized = state.viewMode === "customized";
+    elements.sectionTitle.textContent = customized ? "No customized settings" : "No matching settings";
     elements.sectionKey.hidden = true;
     elements.sectionKey.textContent = "";
-    elements.sectionSummary.textContent = "Try another search or settings view.";
+    elements.sectionSummary.textContent = customized
+      ? "No values differ from known defaults. Choose All settings to see the full file."
+      : "Try another search or settings view.";
     elements.sectionDescription.hidden = true;
-    elements.formEmpty.hidden = false;
+    elements.formEmpty.hidden = customized;
+    stickyGroupHeaders.refresh();
     return;
   }
 
@@ -4424,7 +4437,7 @@ function moveOption(optionPath, direction) {
   }
 }
 
-async function updateOption(optionPath, replacement, { literal = false, renderDelay = 0 } = {}) {
+async function updateOption(optionPath, replacement, { literal = false, reset = false, renderDelay = 0 } = {}) {
   const session = state.session;
 
   if (!session || !workspaceEditable()) {
@@ -4446,8 +4459,8 @@ async function updateOption(optionPath, replacement, { literal = false, renderDe
       return false;
     }
 
-    if (literal) {
-      replaceDocumentLiteral(session.document, optionPath, replacement);
+    if (literal || reset) {
+      replaceDocumentLiteral(session.document, optionPath, replacement, { reset });
     } else {
       replaceDocumentValue(session.document, optionPath, replacement);
     }
@@ -4475,7 +4488,7 @@ async function updateOption(optionPath, replacement, { literal = false, renderDe
 }
 
 async function resetOptionToDefault(optionPath, defaultOption) {
-  if (!await updateOption(optionPath, defaultOption.source, { literal: true })) {
+  if (!await updateOption(optionPath, defaultOption.source, { reset: true })) {
     return;
   }
 

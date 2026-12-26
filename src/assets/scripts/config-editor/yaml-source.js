@@ -428,7 +428,7 @@ export function replaceDocumentValue(document, path, replacement) {
   };
 }
 
-export function replaceDocumentLiteral(document, path, replacement) {
+export function replaceDocumentLiteral(document, path, replacement, { reset = false } = {}) {
   if (!document.editable) {
     throw new Error("The visual editor cannot change this file without risking its formatting.");
   }
@@ -440,9 +440,12 @@ export function replaceDocumentLiteral(document, path, replacement) {
   }
 
   const previousSource = document.currentText.slice(entry.valueFrom, entry.valueTo);
-  const nextText = `${document.currentText.slice(0, entry.valueFrom)}${replacement}${document.currentText.slice(entry.valueTo)}`;
-  // Replacing a parent literal discards tracked edits under its former child paths
   const originalEntry = indexYamlSource(document.originalText).byPath.get(pathKey(path));
+  const restoring = originalEntry && replacement === originalEntry.source;
+  const nextText = reset || restoring
+    ? spliceSettingValue(document, entry, replacement, restoring ? originalEntry : null)
+    : document.currentText.slice(0, entry.valueFrom) + replacement + document.currentText.slice(entry.valueTo);
+  // Replacing a parent literal discards tracked edits under its former child paths
   clearDescendantChanges(document, path);
   document.currentText = nextText;
   document.index = indexYamlSource(nextText);
@@ -450,6 +453,60 @@ export function replaceDocumentLiteral(document, path, replacement) {
   recordReplacementChange(document, path, previousSource, replacement, originalEntry);
 
   return document.index.byPath.get(pathKey(path));
+}
+
+// Block ranges include the line break and sometimes comments introducing the next key
+// Keep those outside the replacement when resetting or restoring a setting
+function blockValueEnd(source) {
+  const last = splitLines(source).findLast((line) =>
+    line.start === 0 || line.text.trim() && !line.text.trimStart().startsWith("#")
+  );
+  return last ? last.start + last.text.length : 0;
+}
+
+function isBlockValue(entry) {
+  return entry.container || entry.sequenceIndent != null && !entry.sequencePrefix;
+}
+
+function spliceSettingValue(document, entry, replacement, original) {
+  const text = document.currentText;
+  const block = isBlockValue(entry);
+  const nextBlock = original ? isBlockValue(original) : startsOnNextLine(replacement);
+  const scalar = parseBlockScalar(replacement);
+
+  if (!block && !nextBlock && !entry.blockScalar && !scalar) {
+    return text.slice(0, entry.valueFrom) + replacement + text.slice(entry.valueTo);
+  }
+
+  const prefix = text.slice(0, entry.keyTo + 1);
+  const lineEnd = beforeTrailingLineEnding(text, entry.lineTo);
+  const headerFrom = entry.blockScalar
+    ? entry.valueFrom + entry.blockScalar.header.split(/\s/, 1)[0].length
+    : block ? entry.keyTo + 1 : entry.valueTo;
+  const header = text.slice(headerFrom, lineEnd);
+  const end = entry.blockScalar
+    ? beforeTrailingLineEnding(text, entry.valueTo)
+    : block ? entry.valueFrom + blockValueEnd(entry.source) : Math.max(entry.valueTo, lineEnd);
+  const tail = text.slice(end);
+  const spacing = original ? document.originalText.slice(original.keyTo + 1, original.valueFrom) : " ";
+
+  if (!nextBlock && !scalar) {
+    return prefix + spacing + replacement + header + tail;
+  }
+
+  const valueEnd = scalar ? beforeTrailingLineEnding(replacement, replacement.length) : blockValueEnd(replacement);
+
+  if (original) {
+    return prefix + spacing + replacement.slice(0, valueEnd) + tail;
+  }
+
+  const indicator = scalar ? " " + scalar.header.split(/\s/, 1)[0] : "";
+  const body = replacement.slice(scalar?.header.length ?? 0, valueEnd);
+  const newline = detectSequenceNewline(text, 0);
+  const indent = scalar?.indentation ?? body.match(/(?:\r\n?|\n)( *)\S/)?.[1].length ?? 0;
+  const adjusted = reindentCopiedValue(body, entry.indent + detectRootIndentStep(document) - indent);
+
+  return prefix + indicator + header + adjusted.replace(/\r\n?|\n/g, newline) + tail;
 }
 
 export function insertDocumentValue(document, path, replacement) {
@@ -2322,6 +2379,38 @@ function findInlineComment(source) {
   }
 
   return -1;
+}
+
+// Comparison doesn't need safe edit offsets for each item
+export function blockSequenceSources(source) {
+  const items = [];
+  let indent = null;
+
+  for (const line of source.split(/\r\n?|\n/)) {
+    const trimmed = line.trimStart();
+
+    if (!trimmed || trimmed.startsWith("#")) {
+      continue;
+    }
+
+    indent ??= line.length - trimmed.length;
+
+    if (line.length - trimmed.length !== indent || !trimmed.startsWith("- ")) {
+      return null;
+    }
+
+    const value = trimmed.slice(2).trim();
+    const comment = findInlineComment(value);
+    const item = comment < 0 ? value : value.slice(0, comment).trimEnd();
+
+    if (!item || findMappingColon(item) >= 0) {
+      return null;
+    }
+
+    items.push(item);
+  }
+
+  return items.length ? items : null;
 }
 
 function readSimpleSequence(lines, parentLine, parentIndent, text, valueFrom) {

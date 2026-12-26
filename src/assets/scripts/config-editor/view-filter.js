@@ -1,15 +1,17 @@
 import { unwrapNullable } from "./schema-types.js";
 import { optionTier } from "./editor-capabilities.js";
+import { parseAnchoredValue, parseBlockScalar } from "./kingdoms-yaml.js";
+import { blockSequenceSources, parseSimpleLiteral } from "./yaml-source.js";
 
-const VIEW_MODES = new Set(["all", "common", "advanced", "changed"]);
+const VIEW_MODES = new Set(["all", "common", "advanced", "changed", "customized"]);
 
 export function filterSections(sections, options = {}) {
   const query = normalizeSearch(options.query);
   const mode = VIEW_MODES.has(options.mode) ? options.mode : "all";
-  const changed = options.changed ?? (() => false);
+  const context = { ...options, query, mode };
 
   return sections
-    .map((section) => projectSection(section, { query, mode, changed }))
+    .map((section) => projectSection(section, context))
     .filter(Boolean);
 }
 
@@ -20,12 +22,8 @@ export function firstMatchingFieldPath(sections, options = {}) {
     return null;
   }
 
-  const mode = VIEW_MODES.has(options.mode) ? options.mode : "all";
-  const changed = options.changed ?? (() => false);
-  const context = { query, mode, changed };
-
   for (const section of filterSections(sections, options)) {
-    const hit = firstFieldInOwner(section, context, false, false);
+    const hit = firstFieldInOwner(section);
 
     if (hit) {
       return hit;
@@ -35,17 +33,13 @@ export function firstMatchingFieldPath(sections, options = {}) {
   return null;
 }
 
-function firstFieldInOwner(owner, context, parentQueryMatched, parentModeMatched) {
-  for (const field of owner.fields ?? []) {
-    if (fieldMatches(field, context, parentQueryMatched, parentModeMatched)) {
-      return field.path;
-    }
+function firstFieldInOwner(owner) {
+  if (owner.fields.length) {
+    return owner.fields[0].path;
   }
 
-  for (const group of owner.groups ?? []) {
-    const queryMatched = parentQueryMatched || matchesQuery(group, context.query);
-    const modeMatched = inheritedModeMatch(group, context, parentModeMatched);
-    const hit = firstFieldInOwner(group, context, queryMatched, modeMatched);
+  for (const group of owner.groups) {
+    const hit = firstFieldInOwner(group);
 
     if (hit) {
       return hit;
@@ -149,8 +143,87 @@ function projectGroup(group, context, parentQueryMatched, parentModeMatched) {
 }
 
 function fieldMatches(field, context, parentQueryMatched, parentModeMatched) {
-  return (parentQueryMatched || matchesQuery(field, context.query))
-    && (parentModeMatched || matchesMode(field, context));
+  if (!parentQueryMatched && !matchesQuery(field, context.query)) {
+    return false;
+  }
+
+  return parentModeMatched || matchesMode(field, context);
+}
+
+export function hasComparableDefaults(sections, defaultOptions) {
+  return sections.some((owner) => expandedFromScalar(owner, defaultOptions)
+    || owner.fields.some((field) => defaultOptions(field.path).length > 0)
+    || hasComparableDefaults(owner.groups, defaultOptions));
+}
+
+// A scalar expanded into a group has no individual defaults for its new children
+function expandedFromScalar(owner, defaultOptions) {
+  if (!owner.entry?.container || !(owner.fields.length || owner.groups.length)) {
+    return false;
+  }
+
+  const options = defaultOptions(owner.path);
+  return options.length > 0 && options.every((option) => !option.container);
+}
+
+function differsFromDefault({ entry, type }, option) {
+  if (option.container) {
+    return !entry.container;
+  }
+
+  if (entry.source === option.source) {
+    return false;
+  }
+
+  const kind = unwrapNullable(type)?.kind;
+  if (entry.collectionItems || option.collectionItems) {
+    const sources = entry.collectionItems?.map((item) => item.source)
+      ?? (entry.container ? blockSequenceSources(entry.source) : null);
+
+    if (!sources || !option.collectionItems) {
+      return true;
+    }
+
+    const values = sources.map((source) => scalarValue(source));
+    const defaults = option.collectionItems.map((source) => scalarValue(source));
+
+    if (kind === "set") {
+      const expected = new Set(defaults);
+      return new Set(values).size !== expected.size || values.some((value) => !expected.has(value));
+    }
+
+    return values.length !== defaults.length || values.some((value, index) => value !== defaults[index]);
+  }
+
+  const text = kind === "expression" || kind === "string";
+  return scalarValue(entry.source, text) !== scalarValue(option.source, text);
+}
+
+function scalarValue(source, text = false) {
+  const value = parseAnchoredValue(source)?.value ?? source;
+
+  if (/^(?:~|null)?$/i.test(value.trim())) {
+    return null;
+  }
+
+  const block = parseBlockScalar(value);
+
+  if (block) {
+    let content = block.content.replaceAll(/\r\n?/g, "\n");
+
+    if (block.header.startsWith(">")) {
+      content = content.replace(/^(\S[^\n]*)\n(\n*)(?=\S)/gm, (_, line, blanks) => line + (blanks || " "));
+    }
+
+    if (block.header[1] === "+") {
+      return content;
+    }
+
+    return content.replace(/\n+$/, block.header[1] === "-" ? "" : "\n");
+  }
+
+  const literal = parseSimpleLiteral(value).value;
+  return text ? String(literal) : literal;
 }
 
 function ownerMatches(owner, context, parentQueryMatched) {
@@ -161,20 +234,29 @@ function matchesQuery(owner, query) {
   return !query || ownerSearchText(owner).includes(query);
 }
 
-function matchesMode(owner, { mode, changed }) {
+function matchesMode(owner, { mode, changed, defaultOptions }) {
   if (mode === "all") {
     return true;
   }
 
+  if (mode === "customized") {
+    if (owner.fields) {
+      return expandedFromScalar(owner, defaultOptions);
+    }
+
+    const options = defaultOptions(owner.path);
+    return options.length > 0 && options.every((option) => differsFromDefault(owner, option));
+  }
+
   if (mode === "changed") {
-    return changed(owner.path ?? []);
+    return changed?.(owner.path ?? []) ?? false;
   }
 
   if (mode === "common") {
     return ownerIsCommon(owner);
   }
 
-  return ownerIsAdvanced(owner);
+  return mode === "advanced" && ownerIsAdvanced(owner);
 }
 
 function inheritedModeMatch(owner, context, parentMatched) {
@@ -190,7 +272,7 @@ function inheritedModeMatch(owner, context, parentMatched) {
 }
 
 function projectAvailableFields(owner, context, parentQueryMatched) {
-  if (context.mode === "changed") {
+  if (context.mode === "changed" || context.mode === "customized") {
     return [];
   }
 

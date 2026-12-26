@@ -18,6 +18,87 @@ const resourcePoints = [
   ""
 ].join("\n");
 
+test("Customized compares the open file with plugin defaults independently of Changed @responsive", async ({ page }) => {
+  const claims = [
+    "distance: 5",
+    "connection-radius: 0.0",
+    "disabled-worlds:",
+    "  - 'world_nether'",
+    "  - world_the_end",
+    "unknown-setting: true",
+    "biomes:",
+    "  default:",
+    "    cost-factor:",
+    "      BADLANDS: 100",
+    ""
+  ].join("\n");
+  await openEditorWorkspace(page, [
+    { name: "claims.yml", mimeType: "text/yaml", buffer: Buffer.from(claims) },
+    { name: "custom-settings.yml", mimeType: "text/yaml", buffer: Buffer.from("custom-key: 1\n") }
+  ]);
+
+  const menu = page.getByRole("button", { name: "More view actions" });
+  const customized = page.getByRole("button", { name: /^Customized settings/ });
+  const distance = page.locator(`[data-option-path='["distance"]']`);
+  await menu.click();
+  await customized.click();
+  await expect(page.locator("[data-editor-section-key]")).toHaveCount(1);
+  await expect(page.locator(".editor-setting")).toHaveCount(1);
+  await expect(distance.locator("input")).toHaveValue("5");
+  await expect(distance.locator(".editor-setting-default")).toContainText("Default: 0");
+  await expect(page.locator("[data-change-status]")).toHaveText("No changes yet");
+
+  await distance.getByRole("button", { name: /More actions/ }).click();
+  await distance.getByRole("button", { name: /Reset to default value/ }).click();
+  await expect(page.locator("[data-current-section]")).toHaveText("No customized settings");
+  await page.getByRole("button", { name: "Undo last edit" }).click();
+  await expect(distance.locator("input")).toHaveValue("5");
+  await page.getByRole("button", { name: "Redo last edit" }).click();
+  await menu.click();
+  await expect(customized).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: /^Changed settings/ }).click();
+  await expect(distance.locator("input")).toHaveValue("0");
+
+  await openWorkspaceFile(page, "custom-settings.yml");
+  await menu.click();
+  await expect(customized).toBeHidden();
+});
+
+test("Customized finds a commented list and preserves the following setting on reset", async ({ page }) => {
+  const claims = "disabled-worlds:\n  - creative # custom\n# Keep this\nunknown-setting: true\n";
+  await openEditorWorkspace(page, [
+    { name: "claims.yml", mimeType: "text/yaml", buffer: Buffer.from(claims) }
+  ]);
+  await page.getByRole("button", { name: "More view actions" }).click();
+  await page.getByRole("button", { name: /^Customized settings/ }).click();
+  const worlds = page.locator(`[data-option-path='["disabled-worlds"]']`);
+  await expect(worlds).toBeVisible();
+  await worlds.getByRole("button", { name: /More actions/ }).click();
+  await page.getByRole("button", { name: /Reset to default value/ }).click();
+  await expect(page.locator("[data-current-section]")).toHaveText("No customized settings");
+  await switchEditorMode(page, "source");
+  await expect(page.locator(".cm-line")).toHaveText([
+    "disabled-worlds: [ world_nether, world_the_end ]", "# Keep this", "unknown-setting: true", ""
+  ]);
+});
+
+test("Customized shows messages that switched between text and a group of effects", async ({ page }) => {
+  const messages = [
+    "tags:",
+    "  tagged: Hi",
+    "  others:",
+    "    message: Hello",
+    "    sound: ENTITY_EXPERIENCE_ORB_PICKUP",
+    ""
+  ].join("\n");
+  await openEditorWorkspace(page, { name: "en.yml", mimeType: "text/yaml", buffer: Buffer.from(messages) });
+  await page.getByRole("button", { name: "More view actions" }).click();
+  await page.getByRole("button", { name: /^Customized settings/ }).click();
+  await expect(page.locator(`.editor-setting[data-option-path='["tags","tagged"]']`)).toBeVisible();
+  await expect(page.locator(`.editor-setting[data-option-path='["tags","others","message"]']`)).toBeVisible();
+  await expect(page.locator(`.editor-setting[data-option-path='["tags","others","sound"]']`)).toBeVisible();
+});
+
 test("Visual history follows the open file and shares keyboard edits @responsive", async ({ page }) => {
   await openEditorWorkspace(page, [
     { name: "claims.yml", mimeType: "text/yaml", buffer: Buffer.from("distance: 1\n") },

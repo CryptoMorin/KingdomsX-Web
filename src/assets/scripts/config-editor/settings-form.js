@@ -172,7 +172,7 @@ function buildSection(key, rootPath, entries, rootSchema, availableEntries = ent
     const type = typeAtPath(rootSchema, entry.path);
     const current = unwrapNullable(type);
     const representsGroup = !isComplexSequence(entry, current)
-      && (entry.container || entry.emptyMapping || current?.kind === "object");
+      && (entry.container || entry.emptyMapping || current?.kind === "object" && !isMessageEntryType(current));
     const parentSegments = representsGroup ? relativePath : relativePath.slice(0, -1);
     const parent = ensureGroups(root, rootPath, parentSegments, rootSchema);
 

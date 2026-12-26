@@ -111,24 +111,31 @@ function isUnresolvedModule(index) {
     && !index.byPath.has("(import)\u0000turretgui");
 }
 
-export function defaultOptionForFile(loadedSchema, path) {
+function defaultOptionsForFile(loadedSchema, path) {
   if (!loadedSchema) {
-    return null;
+    return [];
   }
 
   if (!defaultsByPath.has(loadedSchema.defaults)) {
-    // The first of two options with the same path wins
-    defaultsByPath.set(loadedSchema.defaults, new Map(
-      loadedSchema.defaults.toReversed().map((option) => [pathKey(option.path), option])
-    ));
+    defaultsByPath.set(loadedSchema.defaults, Map.groupBy(loadedSchema.defaults, (option) => pathKey(option.path)));
   }
 
-  return defaultsByPath.get(loadedSchema.defaults).get(pathKey(path)) ?? null;
+  return defaultsByPath.get(loadedSchema.defaults).get(pathKey(path)) ?? [];
+}
+
+// Display and reset use the first occurrence
+// The filter accepts any bundled occurrence
+export function defaultOptionForFile(loadedSchema, path) {
+  return defaultOptionsForFile(loadedSchema, path)[0] ?? null;
 }
 
 export function defaultOptionForDisplay(loadedSchema, path) {
+  return defaultOptionsForDisplay(loadedSchema, path)[0] ?? null;
+}
+
+export function defaultOptionsForDisplay(loadedSchema, path) {
   if (!loadedSchema?.showDefaultValues) {
-    return null;
+    return [];
   }
 
   const example = editorOverrides.defaultValueExamples.some((candidate) =>
@@ -137,7 +144,7 @@ export function defaultOptionForDisplay(loadedSchema, path) {
       && candidate.path.every((segment, index) => segment === path[index])
   );
 
-  return example ? null : defaultOptionForFile(loadedSchema, path);
+  return example ? [] : defaultOptionsForFile(loadedSchema, path);
 }
 
 export async function defaultOptionsForResource(resourceName) {

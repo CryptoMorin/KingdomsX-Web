@@ -334,7 +334,7 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
                 <button class="editor-icon-button editor-interactive-surface d-grid" type="button" title="More view actions" aria-label="More view actions" aria-expanded="false" data-bs-toggle="dropdown" data-bs-auto-close="true">
                   <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i>
                 </button>
-                <div class="dropdown-menu dropdown-menu-end editor-more-actions-menu">
+                <div class="dropdown-menu dropdown-menu-end editor-more-actions-menu overflow-y-auto">
                   <div class="editor-more-actions-label px-2 pt-1 pb-1 fw-bold text-uppercase">Filters</div>
                   <button class="dropdown-item editor-more-actions-item d-grid w-100 border-0 text-start" type="button" aria-pressed="false" data-view-mode="common">
                     <span class="editor-more-actions-icon d-inline-grid flex-shrink-0"><i class="fa-solid fa-star" aria-hidden="true"></i></span>
@@ -342,7 +342,11 @@ const allowManualWorkspaces = import.meta.env.DEV || process.env.EDITOR_MANUAL_W
                   </button>
                   <button class="dropdown-item editor-more-actions-item d-grid w-100 border-0 text-start" type="button" aria-pressed="false" data-view-mode="changed">
                     <span class="editor-more-actions-icon d-inline-grid flex-shrink-0"><i class="fa-solid fa-pen" aria-hidden="true"></i></span>
-                    <span class="editor-more-actions-copy d-grid min-w-0"><span class="editor-more-actions-title fw-semibold">Changed settings</span><span class="editor-more-actions-help">Show values that differ from their defaults.</span></span>
+                    <span class="editor-more-actions-copy d-grid min-w-0"><span class="editor-more-actions-title fw-semibold">Changed settings</span><span class="editor-more-actions-help">Show settings edited in this session.</span></span>
+                  </button>
+                  <button class="dropdown-item editor-more-actions-item d-grid w-100 border-0 text-start" type="button" aria-pressed="false" data-view-mode="customized" hidden>
+                    <span class="editor-more-actions-icon d-inline-grid flex-shrink-0"><i class="fa-solid fa-sliders" aria-hidden="true"></i></span>
+                    <span class="editor-more-actions-copy d-grid min-w-0"><span class="editor-more-actions-title fw-semibold">Customized settings</span><span class="editor-more-actions-help">Show values that differ from defaults.</span></span>
                   </button>
                   <button class="dropdown-item editor-more-actions-item d-grid w-100 border-0 text-start" type="button" aria-pressed="false" data-view-mode="advanced">
                     <span class="editor-more-actions-icon d-inline-grid flex-shrink-0"><i class="fa-solid fa-gears" aria-hidden="true"></i></span>

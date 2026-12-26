@@ -50,6 +50,51 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 describe("Kingdoms YAML source documents", () => {
+  it.each([
+    ["\n  - creative # note\n", "\n"],
+    ["\n- creative\n", "\n"],
+    ["\r\n  - creative\r\n", "\r\n"],
+    [" # worlds\n  - creative\n", " # worlds\n"],
+    [" # worlds\n", " # worlds\n"],
+    ["\n", "\n"]
+  ])("resets and restores a list without absorbing the next key or its comments (%j)", (source, suffix) => {
+    const newline = suffix.includes("\r") ? "\r\n" : "\n";
+    const following = "# Distance" + newline + "distance: 1" + newline;
+    const text = "disabled-worlds:" + source + following;
+    const doc = createSourceDocument("claims.yml", encoder.encode(text));
+    const path = ["disabled-worlds"];
+    replaceDocumentLiteral(doc, path, "[ world_nether, world_the_end ]", { reset: true });
+    expect(doc.currentText).toBe("disabled-worlds: [ world_nether, world_the_end ]" + suffix + following);
+    replaceDocumentLiteral(doc, path, doc.changes.get("disabled-worlds").previousSource);
+    expect(doc.currentText).toBe(text);
+    expect(doc.changes.size).toBe(0);
+  });
+
+  it("resets a scalar to a mapping in the current indentation and line endings", () => {
+    const text = "players:\n    amount: ~ # note\n    extra: 2\n";
+    const doc = createSourceDocument("config.yml", encoder.encode(text));
+    const path = ["players", "amount"];
+    replaceDocumentLiteral(doc, path, "\r\n        default: 1\r\n# following default\r\n", { reset: true });
+    expect(doc.currentText).toBe("players:\n    amount: # note\n        default: 1\n    extra: 2\n");
+    replaceDocumentLiteral(doc, path, "~");
+    expect(doc.currentText).toBe(text);
+  });
+
+  it.each([
+    ["|-\n  Custom", "cancel", "cancel"],
+    ["cancel # keep", ">-\r\n    Default\r\n", ">- # keep\n  Default"],
+    ["| # keep\n  Custom", "\n  message: Default\n", "# keep\n  message: Default"],
+    ["|-\n  Custom", "|\n  # message\n", "|\n  # message"]
+  ])("keeps the next setting intact when resetting message %j", (source, replacement, expected) => {
+    const text = "tagged: " + source + "\nother: true\n";
+    const doc = createSourceDocument("en.yml", encoder.encode(text));
+    replaceDocumentLiteral(doc, ["tagged"], replacement, { reset: true });
+    expect(doc.currentText).toBe("tagged: " + expected + "\nother: true\n");
+    replaceDocumentLiteral(doc, ["tagged"], doc.changes.get("tagged").previousSource);
+    expect(doc.currentText).toBe(text);
+    expect(doc.changes.size).toBe(0);
+  });
+
   it("indexes custom functions without interpreting them", () => {
     const source = [
       "# Permission function",
