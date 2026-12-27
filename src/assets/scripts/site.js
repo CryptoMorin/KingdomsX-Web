@@ -37,6 +37,18 @@ if (document.getElementById("hero-particles")) {
   reducedMotion.addEventListener("change", loadParticles);
 }
 
-if (document.querySelector("[data-server-list]")) {
-  import("./server-directory/listings.js").then(({ initServerLists }) => initServerLists());
-}
+const pageLoaded = new Promise((resolve) => {
+  if (document.readyState === "complete") {
+    resolve();
+  } else {
+    window.addEventListener("load", resolve, { once: true });
+  }
+});
+const serverListsSettled = document.querySelector("[data-server-list]")
+  ? import("./server-directory/listings.js").then(({ initServerLists }) => initServerLists())
+  : Promise.resolve();
+
+// A smooth scroll keeps its original destination when the server cards resize the page above it
+Promise.allSettled([pageLoaded, serverListsSettled]).then(() => {
+  document.documentElement.dataset.layoutSettled = "";
+});

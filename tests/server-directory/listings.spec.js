@@ -134,3 +134,57 @@ test("hidden listings can restore the verified address or submit a new one for r
   expect((await resubmitted).postDataJSON()).toMatchObject({ address: "new.example.org", verificationChallengeId: "proof-2" });
   expect(challenges[1]).toMatchObject({ address: "new.example.org" });
 });
+
+test("a homepage section link stays on its section when the server cards load late @responsive", async ({ page }) => {
+  let releaseServers;
+  let serversReleased;
+  const holdServers = () => {
+    serversReleased = new Promise((resolve) => {
+      releaseServers = resolve;
+    });
+  };
+  holdServers();
+  await page.route("**/api/servers/recent?*", async (route) => {
+    await serversReleased;
+    await route.fulfill({
+      json: {
+        items: Array.from({ length: 4 }, (_, index) => ({
+          publicId: index + 1,
+          name: `Server ${index + 1}`,
+          description: "A long description that makes the card taller than its skeleton. ".repeat(8),
+          address: "play.example.com",
+          regions: [],
+          languages: [],
+          socialLinks: [],
+          status: { online: false }
+        }))
+      }
+    });
+  });
+  await page.goto("/#comparison");
+  await expect(page.locator("html")).toHaveCSS("scroll-behavior", "auto");
+
+  const section = page.locator("#comparison");
+  const servers = page.locator("#servers");
+  const sectionOffset = () => section.evaluate((element) =>
+    Math.abs(element.getBoundingClientRect().top - Number.parseFloat(getComputedStyle(element).scrollMarginTop))
+  );
+  await expect.poll(sectionOffset).toBeLessThan(2);
+  const skeletonHeight = (await servers.boundingBox()).height;
+
+  releaseServers();
+  await expect(page.locator("html")).toHaveAttribute("data-layout-settled");
+  expect((await servers.boundingBox()).height).toBeGreaterThan(skeletonHeight + 100);
+  expect(await sectionOffset()).toBeLessThan(2);
+  await expect(page.locator("html")).toHaveCSS("scroll-behavior", "smooth");
+
+  const settledScroll = await page.evaluate(() => window.scrollY);
+  holdServers();
+  await page.reload();
+  await expect(page.locator(".server-card-skeleton")).toHaveCount(4);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(settledScroll, -1);
+
+  releaseServers();
+  await expect(page.locator("html")).toHaveAttribute("data-layout-settled");
+  expect(await sectionOffset()).toBeLessThan(2);
+});

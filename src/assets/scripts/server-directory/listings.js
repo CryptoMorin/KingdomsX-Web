@@ -96,6 +96,26 @@ const fetchServers = async ({
   return response.json();
 };
 
+const isAtLinkedSection = () => {
+  const section = document.querySelector(":target");
+
+  return section !== null
+    && Math.abs(section.getBoundingClientRect().top - Number.parseFloat(getComputedStyle(section).scrollMarginTop)) < 2;
+};
+
+const keepScrollPosition = (container, render) => {
+  const { bottom } = container.getBoundingClientRect();
+  // Reloads and back navigation can restore a position that already includes the rendered cards
+  const isRestored = ["reload", "back_forward"].includes(performance.getEntriesByType("navigation")[0]?.type)
+    && !isAtLinkedSection();
+
+  render();
+
+  if (bottom <= 0 && !isRestored) {
+    window.scrollBy({ top: container.getBoundingClientRect().bottom - bottom, behavior: "instant" });
+  }
+};
+
 const renderListPagination = (pagination, currentPage, totalPages, pageUrl) => {
   renderPagination(pagination, currentPage, totalPages, (control) => {
     const link = createPaginationControl(
@@ -115,7 +135,7 @@ const renderListPagination = (pagination, currentPage, totalPages, pageUrl) => {
 };
 
 export const initServerLists = (directory) => {
-  document.querySelectorAll("[data-server-list]").forEach((container) => {
+  const loads = [...document.querySelectorAll("[data-server-list]")].map((container) => {
     const mode = container.dataset.serverMode ?? "recent";
     const { page, status, sort, region, language, query } = directory
       ? directory.readDirectoryStateFromUrl(container.dataset.serverDirectoryPath)
@@ -143,7 +163,7 @@ export const initServerLists = (directory) => {
           return;
         }
 
-        renderServers(container, data.items ?? [], {
+        keepScrollPosition(container, () => renderServers(container, data.items ?? [], {
           directoryOrigin: mode === "recent" ? apiBase || undefined : window.location.origin,
           mode,
           status,
@@ -151,20 +171,20 @@ export const initServerLists = (directory) => {
           region: resolvedRegion,
           language: resolvedLanguage,
           query,
-        });
+        }));
 
         if (directory) {
           syncToolbarControls?.(status, resolvedSort, resolvedRegion, resolvedLanguage, query);
           renderListPagination(pagination, data.page ?? page, data.totalPages ?? 1, pageUrl);
         }
       } catch {
-        renderServerState(
+        keepScrollPosition(container, () => renderServerState(
           container,
           DIRECTORY_UNAVAILABLE.title,
           DIRECTORY_UNAVAILABLE.message,
           "servers-state-error",
           "fa-exclamation",
-        );
+        ));
       }
     };
 
@@ -182,6 +202,8 @@ export const initServerLists = (directory) => {
       return;
     }
 
-    load();
+    return load();
   });
+
+  return Promise.all(loads);
 };
