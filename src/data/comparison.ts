@@ -76,13 +76,13 @@ export const comparisonCategories: ComparisonCategory[] = [
         hint: "The Minecraft server versions supported by current latest plugin version.",
         values: {
           kingdomsx: {
-            label: "1.9–26.3",
+            label: "1.9–26.4.1",
             href: "https://kingdoms.wiki/FAQ#supported-server-versions-by-the-plugin",
           },
-          factionsuuid: "26.2–26.3",
-          lands: "1.21–26.3",
-          towny: "1.19–26.2",
-          griefprevention: "1.21.10–26.3",
+          factionsuuid: "26.3–26.4.1",
+          lands: "1.21–26.4.1",
+          towny: "1.19–26.3",
+          griefprevention: "26.3–26.4.1",
           residence: "1.7.10–26.3",
         },
       },
